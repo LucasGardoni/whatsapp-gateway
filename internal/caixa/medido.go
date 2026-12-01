@@ -79,6 +79,21 @@ func (p provedorMedido) EnviarContato(ctx context.Context, msg provedor.Mensagem
 	return r, err
 }
 
+var _ provedor.EnviadorLocalizacao = provedorMedido{}
+
+// EnviarLocalizacao repassa ao provedor embrulhado; quem nao manda pino
+// recebe o link do mapa como texto.
+func (p provedorMedido) EnviarLocalizacao(ctx context.Context, msg provedor.MensagemLocalizacao) (*provedor.ResultadoEnvio, error) {
+	enviador, ok := p.Provedor.(provedor.EnviadorLocalizacao)
+	if !ok {
+		return p.Enviar(ctx, msg.ComoTexto())
+	}
+	inicio := time.Now()
+	r, err := enviador.EnviarLocalizacao(ctx, msg)
+	p.observador.ChamadaProvedor(p.caixa, "enviar_localizacao", time.Since(inicio), err)
+	return r, err
+}
+
 var errNaoEncaminha = naoRetentavel{errors.New("provedor da caixa nao encaminha mensagem")}
 
 // naoRetentavel faz o outbox falhar direto, sem reagendar.

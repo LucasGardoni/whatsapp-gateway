@@ -265,8 +265,13 @@ func (w *Worker) processar(ctx context.Context, c caixa.Caixa, p provedor.Proved
 	if m.Texto != nil {
 		legenda = *m.Texto
 	}
-	if legenda != "" {
-		veredito := w.dlp.Avaliar(legenda)
+	// localizacao: o DLP olha so nome e endereco (as coordenadas parecem telefone).
+	textoDLP := legenda
+	if m.Tipo == mensagem.TipoLocalizacao {
+		textoDLP = mensagem.TextoLivreDaLocalizacao(legenda)
+	}
+	if textoDLP != "" {
+		veredito := w.dlp.Avaliar(textoDLP)
 		if m.DlpIsentoPor != nil {
 			if veredito.Bloqueado() {
 				slog.Info("outbox: bloqueio do dlp rebaixado por isencao", "mensagem_id", m.ID, "isento_por", *m.DlpIsentoPor)
@@ -340,6 +345,20 @@ func (w *Worker) enviar(ctx context.Context, p provedor.Provedor, m store.Seleci
 			return resultado, err, true
 		}
 		resultado, err = p.Enviar(ctx, provedor.MensagemTexto{Destinatario: destino, Texto: envio.Nome + "\n+" + envio.Telefone, RespondeA: envio.RespondeA})
+		return resultado, err, true
+	}
+
+	if m.Tipo == mensagem.TipoLocalizacao {
+		local, ok := mensagem.LerLocalizacao(legenda)
+		if !ok {
+			return nil, fmt.Errorf("mensagem %d: localizacao sem coordenadas validas", m.ID), false
+		}
+		envio := provedor.MensagemLocalizacao{Destinatario: destino, Latitude: local.Latitude, Longitude: local.Longitude, Nome: local.Nome, Endereco: local.Endereco, RespondeA: deref(m.RespondeAProvedorMsgID)}
+		if enviador, ok := p.(provedor.EnviadorLocalizacao); ok {
+			resultado, err = enviador.EnviarLocalizacao(ctx, envio)
+			return resultado, err, true
+		}
+		resultado, err = p.Enviar(ctx, envio.ComoTexto())
 		return resultado, err, true
 	}
 

@@ -131,12 +131,19 @@ func (m WhatsApp) Validar() error {
 		if c.Nome == "" || len(c.Telefones) == 0 {
 			return invalido("contato precisa do nome na primeira linha e de um telefone na seguinte")
 		}
+	case m.Tipo == TipoLocalizacao:
+		if m.MidiaCaminho != "" {
+			return invalido("midia_caminho nao se aplica ao tipo localizacao")
+		}
+		if _, ok := LerLocalizacao(m.Texto); !ok {
+			return invalido("localizacao precisa de \"latitude,longitude\" validas na primeira linha")
+		}
 	case tiposMidiaAceitos[m.Tipo]:
 		if m.MidiaCaminho == "" {
 			return invalido("midia_caminho e obrigatorio para tipo %s", m.Tipo)
 		}
 	default:
-		return invalido("tipo invalido: use texto, imagem, audio, video, documento, figurinha ou contato")
+		return invalido("tipo invalido: use texto, imagem, audio, video, documento, figurinha, contato ou localizacao")
 	}
 	return nil
 }

@@ -395,9 +395,25 @@ func classificarConteudo(p zapi.PayloadRecebido) (tipo, texto, midiaURL, downloa
 			telefones = mensagem.TelefonesDoVCard(p.Contact.VCard)
 		}
 		return mensagem.TipoContato, mensagem.FormatarContato(mensagem.Contato{Nome: p.Contact.DisplayName, Telefones: telefones}), "", ""
+	case p.Location != nil:
+		if texto, ok := localizacaoDoPayload(*p.Location); ok {
+			return mensagem.TipoLocalizacao, texto, "", ""
+		}
+		return "outro", "", "", ""
 	default:
 		return "outro", "", "", ""
 	}
+}
+
+// localizacaoDoPayload monta o texto do pino (mensagem.FormatarLocalizacao);
+// false se as coordenadas nao vierem ou forem invalidas.
+func localizacaoDoPayload(l zapi.ConteudoLocalizacao) (string, bool) {
+	lat, okLat := mensagem.CoordenadaDoJSON(l.Latitude)
+	lng, okLng := mensagem.CoordenadaDoJSON(l.Longitude)
+	if !okLat || !okLng || !mensagem.CoordenadasValidas(lat, lng) {
+		return "", false
+	}
+	return mensagem.FormatarLocalizacao(mensagem.Localizacao{Latitude: lat, Longitude: lng, Nome: l.Name, Endereco: l.Address}), true
 }
 
 // OnMessageStatus atualiza enviada -> entregue -> lida. Um callback pode

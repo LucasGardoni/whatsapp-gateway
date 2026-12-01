@@ -1,5 +1,7 @@
 package zapi
 
+import "encoding/json"
+
 // PayloadRecebido e o corpo do webhook on-message-received. Todo campo
 // nao suportado ainda deve ser recuperado do payload_bruto persistido --
 // nunca descarte o JSON original antes do parse (secao 10 do plano).
@@ -23,13 +25,14 @@ type PayloadRecebido struct {
 	ParticipantLid   string `json:"participantLid"`
 	Type             string `json:"type"`
 
-	Text     *ConteudoTexto     `json:"text,omitempty"`
-	Image    *ConteudoImagem    `json:"image,omitempty"`
-	Audio    *ConteudoAudio     `json:"audio,omitempty"`
-	Video    *ConteudoVideo     `json:"video,omitempty"`
-	Document *ConteudoDocumento `json:"document,omitempty"`
-	Sticker  *ConteudoFigurinha `json:"sticker,omitempty"`
-	Contact  *ConteudoContato   `json:"contact,omitempty"`
+	Text     *ConteudoTexto       `json:"text,omitempty"`
+	Image    *ConteudoImagem      `json:"image,omitempty"`
+	Audio    *ConteudoAudio       `json:"audio,omitempty"`
+	Video    *ConteudoVideo       `json:"video,omitempty"`
+	Document *ConteudoDocumento   `json:"document,omitempty"`
+	Sticker  *ConteudoFigurinha   `json:"sticker,omitempty"`
+	Contact  *ConteudoContato     `json:"contact,omitempty"`
+	Location *ConteudoLocalizacao `json:"location,omitempty"`
 
 	// ExternalAdReply so vem preenchido quando a conversa nasce de um
 	// anuncio click-to-whatsapp (secao 4.5) -- atribuicao de campanha de
@@ -99,6 +102,17 @@ type ConteudoContato struct {
 	DisplayName string   `json:"displayName"`
 	VCard       string   `json:"vCard"`
 	Phones      []string `json:"phones"`
+}
+
+// ConteudoLocalizacao e o pino recebido. A doc mostra latitude e longitude
+// como numero; RawMessage aceita tambem string (mensagem.CoordenadaDoJSON).
+// name so aparece em alguns formatos.
+type ConteudoLocalizacao struct {
+	Latitude  json.RawMessage `json:"latitude"`
+	Longitude json.RawMessage `json:"longitude"`
+	Name      string          `json:"name"`
+	Address   string          `json:"address"`
+	URL       string          `json:"url"`
 }
 
 // PayloadStatusMensagem e o corpo do webhook on-message-status. IDs vem em

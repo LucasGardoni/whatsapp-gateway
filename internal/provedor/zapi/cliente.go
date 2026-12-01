@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -227,6 +228,30 @@ func (c *Cliente) EnviarContato(ctx context.Context, msg provedor.MensagemContat
 		"phone":        msg.Destinatario,
 		"contactName":  msg.Nome,
 		"contactPhone": msg.Telefone,
+		"delayMessage": 3,
+	}, msg.RespondeA))
+}
+
+var _ provedor.EnviadorLocalizacao = (*Cliente)(nil)
+
+// EnviarLocalizacao usa o send-location. A z-api exige title e address e
+// pede as coordenadas como string: sem nome, vai "Localização"; sem
+// endereco, as proprias coordenadas.
+func (c *Cliente) EnviarLocalizacao(ctx context.Context, msg provedor.MensagemLocalizacao) (*provedor.ResultadoEnvio, error) {
+	titulo := msg.Nome
+	if titulo == "" {
+		titulo = "Localização"
+	}
+	endereco := msg.Endereco
+	if endereco == "" {
+		endereco = msg.Coordenadas()
+	}
+	return c.enviar(ctx, "send-location", citando(map[string]any{
+		"phone":        msg.Destinatario,
+		"title":        titulo,
+		"address":      endereco,
+		"latitude":     strconv.FormatFloat(msg.Latitude, 'f', -1, 64),
+		"longitude":    strconv.FormatFloat(msg.Longitude, 'f', -1, 64),
 		"delayMessage": 3,
 	}, msg.RespondeA))
 }

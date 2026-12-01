@@ -379,7 +379,8 @@ SELECT m.id, m.direcao, m.tipo, m.texto, COALESCE(m.midia_caminho, m.midia_recup
        ref.direcao AS responde_a_direcao,
        ref.tipo AS responde_a_tipo,
        ref.texto AS responde_a_texto,
-       CASE WHEN m.tipo = 'outro' THEN m.payload_bruto -> 'contact' END AS contato_bruto
+       CASE WHEN m.tipo = 'outro' THEN m.payload_bruto -> 'contact' END AS contato_bruto,
+       CASE WHEN m.tipo = 'outro' THEN m.payload_bruto -> 'location' END AS localizacao_bruto
   FROM mensagem m
   LEFT JOIN ultima_edicao ed ON ed.mensagem_id = m.id
   LEFT JOIN mensagem ref ON ref.id = m.responde_a_id
@@ -421,6 +422,7 @@ type ListarMensagensDaConversaRow struct {
 	RespondeATipo         *string          `json:"responde_a_tipo"`
 	RespondeATexto        *string          `json:"responde_a_texto"`
 	ContatoBruto          []byte           `json:"contato_bruto"`
+	LocalizacaoBruto      []byte           `json:"localizacao_bruto"`
 }
 
 // Mesmo contrato do historico do canal interno (secao G2/G3 do plano):
@@ -469,6 +471,7 @@ func (q *Queries) ListarMensagensDaConversa(ctx context.Context, arg ListarMensa
 			&i.RespondeATipo,
 			&i.RespondeATexto,
 			&i.ContatoBruto,
+			&i.LocalizacaoBruto,
 		); err != nil {
 			return nil, err
 		}

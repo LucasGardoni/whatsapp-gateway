@@ -2,7 +2,11 @@
 // porque a instancia Z-API pode ser banida (ver secao 3 do plano)
 package provedor
 
-import "context"
+import (
+	"context"
+	"strconv"
+	"strings"
+)
 
 // Provedor e implementado por qualquer canal capaz de enviar texto ou
 // midia ao numero B e reportar se a instancia esta conectada.
@@ -82,6 +86,39 @@ type MensagemContato struct {
 	Nome         string
 	Telefone     string
 	RespondeA    string
+}
+
+// EnviadorLocalizacao e o provedor que manda pino de localizacao.
+// Opcional: quem nao implementa recebe o link do mapa como texto.
+type EnviadorLocalizacao interface {
+	EnviarLocalizacao(ctx context.Context, msg MensagemLocalizacao) (*ResultadoEnvio, error)
+}
+
+// MensagemLocalizacao e o pino a enviar. Nome e Endereco podem vir vazios.
+type MensagemLocalizacao struct {
+	Destinatario string
+	Latitude     float64
+	Longitude    float64
+	Nome         string
+	Endereco     string
+	RespondeA    string
+}
+
+// Coordenadas devolve "lat,lng" sem casas inuteis.
+func (m MensagemLocalizacao) Coordenadas() string {
+	return strconv.FormatFloat(m.Latitude, 'f', -1, 64) + "," + strconv.FormatFloat(m.Longitude, 'f', -1, 64)
+}
+
+// ComoTexto e o fallback de quem nao manda pino: nome, endereco e link do mapa.
+func (m MensagemLocalizacao) ComoTexto() MensagemTexto {
+	var linhas []string
+	for _, l := range []string{m.Nome, m.Endereco} {
+		if strings.TrimSpace(l) != "" {
+			linhas = append(linhas, l)
+		}
+	}
+	linhas = append(linhas, "https://maps.google.com/?q="+m.Coordenadas())
+	return MensagemTexto{Destinatario: m.Destinatario, Texto: strings.Join(linhas, "\n"), RespondeA: m.RespondeA}
 }
 
 // ResultadoEnvio traz os identificadores devolvidos pelo provedor.

@@ -458,6 +458,17 @@ func (h *ConversasV1) Mensagens(w http.ResponseWriter, r *http.Request) {
 				item.TextoOriginal = &texto
 			}
 		}
+		// Mesmo caso para a localizacao recebida antes do tipo (00035).
+		if l.Tipo == "outro" && len(l.LocalizacaoBruto) > 0 {
+			var bruto zapi.ConteudoLocalizacao
+			if json.Unmarshal(l.LocalizacaoBruto, &bruto) == nil {
+				if texto, ok := localizacaoDoPayload(bruto); ok {
+					item.Tipo = mensagem.TipoLocalizacao
+					item.Texto = &texto
+					item.TextoOriginal = &texto
+				}
+			}
+		}
 		if l.ParticipanteTelefone != nil || l.ParticipanteLid != nil || l.ParticipanteNome != nil {
 			item.Participante = &participanteResponse{Telefone: l.ParticipanteTelefone, Lid: l.ParticipanteLid, Nome: l.ParticipanteNome}
 		}
