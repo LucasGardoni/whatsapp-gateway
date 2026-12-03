@@ -2,6 +2,7 @@ package caixa
 
 import (
 	"context"
+	"strings"
 
 	"github.com/LucasGardoni/whatsapp-gateway/internal/provedor"
 	"github.com/LucasGardoni/whatsapp-gateway/internal/provedor/zapi"
@@ -18,8 +19,27 @@ import (
 // Texto livre so chega com a janela de 24 h aberta (o contato escreveu nas
 // ultimas 24 h). Fora dela a Omni aceita o envio e a falha volta pelo
 // webhook de status/entrega, que marca a mensagem como falha.
+//
+// Celular brasileiro vai sem o nono digito (destinoMeta): e assim que o
+// WhatsApp identifica o numero (o webhook traz 553291968581), e a Meta
+// aceita o envio para +5532991968581 mas nao entrega.
 type canalOficial struct {
 	c *zapi.Cliente
+}
+
+// destinoMeta tira o nono digito de celular brasileiro (+55 DDD 9 XXXX-XXXX).
+// Qualquer outro destino segue como veio.
+func destinoMeta(destino string) string {
+	digitos := strings.TrimPrefix(destino, "+")
+	if len(digitos) != 13 || !strings.HasPrefix(digitos, "55") || digitos[4] != '9' {
+		return destino
+	}
+	for _, c := range digitos {
+		if c < '0' || c > '9' {
+			return destino
+		}
+	}
+	return digitos[:4] + digitos[5:]
 }
 
 var (
@@ -30,11 +50,13 @@ var (
 
 func (o canalOficial) Enviar(ctx context.Context, msg provedor.MensagemTexto) (*provedor.ResultadoEnvio, error) {
 	msg.RespondeA = ""
+	msg.Destinatario = destinoMeta(msg.Destinatario)
 	return o.c.Enviar(ctx, msg)
 }
 
 func (o canalOficial) EnviarMidia(ctx context.Context, msg provedor.MensagemMidia) (*provedor.ResultadoEnvio, error) {
 	msg.RespondeA = ""
+	msg.Destinatario = destinoMeta(msg.Destinatario)
 	return o.c.EnviarMidia(ctx, msg)
 }
 
@@ -44,10 +66,12 @@ func (o canalOficial) Status(ctx context.Context) (*provedor.StatusInstancia, er
 
 func (o canalOficial) EnviarContato(ctx context.Context, msg provedor.MensagemContato) (*provedor.ResultadoEnvio, error) {
 	msg.RespondeA = ""
+	msg.Destinatario = destinoMeta(msg.Destinatario)
 	return o.c.EnviarContato(ctx, msg)
 }
 
 func (o canalOficial) EnviarLocalizacao(ctx context.Context, msg provedor.MensagemLocalizacao) (*provedor.ResultadoEnvio, error) {
 	msg.RespondeA = ""
+	msg.Destinatario = destinoMeta(msg.Destinatario)
 	return o.c.EnviarLocalizacao(ctx, msg)
 }
