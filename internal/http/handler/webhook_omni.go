@@ -2,6 +2,7 @@ package handler
 
 import (
 	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -29,6 +30,19 @@ func (h *WebhookZAPI) OnEvento(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "erro ao ler corpo", http.StatusBadRequest)
 		return
 	}
+	// a Omni manda gzip a partir de 1 KB (Content-Encoding: gzip); confere
+	// tambem a assinatura do gzip, caso o proxy tire o cabecalho.
+	if r.Header.Get("Content-Encoding") == "gzip" || bytes.HasPrefix(corpo, []byte{0x1f, 0x8b}) {
+		descompactado, err := descompactar(corpo)
+		if err != nil {
+			slog.Error("webhook omni: gzip invalido", "caixa", cx.Codigo, "erro", err)
+			http.Error(w, "gzip invalido", http.StatusBadRequest)
+			return
+		}
+		corpo = descompactado
+		r.Header.Del("Content-Encoding")
+	}
+
 	var envelope struct {
 		Type string `json:"type"`
 	}
@@ -57,4 +71,13 @@ func (h *WebhookZAPI) OnEvento(w http.ResponseWriter, r *http.Request) {
 		slog.Info("webhook omni: evento sem tratamento", "caixa", cx.Codigo, "tipo", envelope.Type, "corpo", string(amostra))
 		w.WriteHeader(http.StatusOK)
 	}
+}
+
+func descompactar(corpo []byte) ([]byte, error) {
+	leitor, err := gzip.NewReader(bytes.NewReader(corpo))
+	if err != nil {
+		return nil, err
+	}
+	defer leitor.Close()
+	return io.ReadAll(io.LimitReader(leitor, tamanhoMaximoPayload))
 }

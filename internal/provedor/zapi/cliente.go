@@ -42,7 +42,11 @@ type Cliente struct {
 	// chaveSecreta e a Secret Key do workspace da Omni, mandada como
 	// Bearer. A Omni recusa o Client-Token.
 	chaveSecreta string
-	http         *http.Client
+	// semAtrasos tira delayMessage/delayTyping do envio: no canal oficial
+	// a Omni aceita a mensagem com atraso e nao entrega (03/12/2026), e o
+	// atraso so existe para mitigar banimento do WhatsApp Web.
+	semAtrasos bool
+	http       *http.Client
 }
 
 var _ provedor.Provedor = (*Cliente)(nil)
@@ -71,6 +75,7 @@ func NovoClienteOmniComBase(baseURL, canalID, canalToken, chaveSecreta string) *
 	c := novoClienteComBase(baseURL, canalID, canalToken, "")
 	c.prefixo = "channels"
 	c.chaveSecreta = chaveSecreta
+	c.semAtrasos = true
 	return c
 }
 
@@ -288,6 +293,10 @@ func (c *Cliente) EnviarLocalizacao(ctx context.Context, msg provedor.MensagemLo
 // enviar concentra o padrao comum a todo endpoint de envio da z-api:
 // monta o corpo, faz o post e classifica o erro (retentavel/shadowban).
 func (c *Cliente) enviar(ctx context.Context, caminho string, corpo map[string]any) (*provedor.ResultadoEnvio, error) {
+	if c.semAtrasos {
+		delete(corpo, "delayMessage")
+		delete(corpo, "delayTyping")
+	}
 	corpoJSON, err := json.Marshal(corpo)
 	if err != nil {
 		return nil, fmt.Errorf("enviar mensagem: %w", err)
