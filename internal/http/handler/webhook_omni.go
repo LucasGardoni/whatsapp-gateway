@@ -40,7 +40,9 @@ func (h *WebhookZAPI) OnEvento(w http.ResponseWriter, r *http.Request) {
 		h.OnMessageReceived(w, r)
 	case "MessageStatusCallback":
 		h.OnMessageStatus(w, r)
-	case "DeliveryCallback":
+	case "DeliveryCallback", "ErrorCallback":
+		// a Omni manda a recusa da Meta (ex.: fora da janela de 24 h) como
+		// ErrorCallback, com o mesmo corpo do DeliveryCallback com erro.
 		h.OnMessageSend(w, r)
 	case "DisconnectedCallback":
 		h.OnWhatsappDisconnected(w, r)

@@ -139,6 +139,9 @@ type PayloadEnvio struct {
 	IDs    []string `json:"ids"`
 	ID     string   `json:"id"`
 	ZaapID string   `json:"zaapId"`
+	// MessageID e o mesmo id que o send-* devolveu e o outbox gravou em
+	// provedor_msg_id. Na Omni o zaapId e outro valor e nao casa.
+	MessageID string `json:"messageId"`
 	// Error vazio significa envio confirmado.
 	Error  string `json:"error"`
 	Status string `json:"status"`
@@ -154,6 +157,9 @@ func (p PayloadEnvio) IDsDeMensagem() []string {
 	}
 	if p.ID != "" {
 		return []string{p.ID}
+	}
+	if p.MessageID != "" {
+		return []string{p.MessageID}
 	}
 	if p.ZaapID != "" {
 		return []string{p.ZaapID}
