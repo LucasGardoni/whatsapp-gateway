@@ -127,6 +127,10 @@ func NovoRouter(
 		// "Ao enviar" do painel Z-API -- ate a fase 6 essa rota nao
 		// existia e o campo tinha de ficar vazio.
 		r.Post("/webhooks/zapi"+segredo+"/envio", webhookZAPI.OnMessageSend)
+
+		// canal Meta Cloud API da Omni: uma URL so, o `type` do corpo
+		// escolhe o handler (ver OnEvento).
+		r.Post("/webhooks/zapi"+segredo+"/eventos", webhookZAPI.OnEvento)
 	})
 
 	r.Group(func(r chi.Router) {

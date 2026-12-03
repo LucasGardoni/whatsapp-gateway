@@ -2,7 +2,6 @@ package caixa
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/LucasGardoni/whatsapp-gateway/internal/provedor"
@@ -49,19 +48,30 @@ func (p provedorMedido) Status(ctx context.Context) (*provedor.StatusInstancia, 
 	return r, err
 }
 
-var _ provedor.Encaminhador = provedorMedido{}
+// provedorMedidoEncaminhador e o embrulho de quem sabe encaminhar. Tipo
+// separado porque o worker decide pelo type assert: um embrulho que sempre
+// encaminha faria o canal oficial (que nao encaminha) falhar em vez de
+// mandar a copia.
+type provedorMedidoEncaminhador struct {
+	provedorMedido
+}
 
-// Encaminhar repassa ao provedor embrulhado; sem ele, o worker perderia o
-// forward ao conferir a interface no embrulho.
-func (p provedorMedido) Encaminhar(ctx context.Context, msg provedor.Encaminhamento) (*provedor.ResultadoEnvio, error) {
-	encaminhador, ok := p.Provedor.(provedor.Encaminhador)
-	if !ok {
-		return nil, errNaoEncaminha
-	}
+var _ provedor.Encaminhador = provedorMedidoEncaminhador{}
+
+func (p provedorMedidoEncaminhador) Encaminhar(ctx context.Context, msg provedor.Encaminhamento) (*provedor.ResultadoEnvio, error) {
 	inicio := time.Now()
-	r, err := encaminhador.Encaminhar(ctx, msg)
+	r, err := p.Provedor.(provedor.Encaminhador).Encaminhar(ctx, msg)
 	p.observador.ChamadaProvedor(p.caixa, "encaminhar", time.Since(inicio), err)
 	return r, err
+}
+
+// medir embrulha p, mantendo o encaminhamento so para quem o tem.
+func medir(p provedor.Provedor, caixa string, o ObservadorProvedor) provedor.Provedor {
+	m := provedorMedido{Provedor: p, caixa: caixa, observador: o}
+	if _, ok := p.(provedor.Encaminhador); ok {
+		return provedorMedidoEncaminhador{m}
+	}
+	return m
 }
 
 var _ provedor.EnviadorContato = provedorMedido{}
@@ -93,10 +103,3 @@ func (p provedorMedido) EnviarLocalizacao(ctx context.Context, msg provedor.Mens
 	p.observador.ChamadaProvedor(p.caixa, "enviar_localizacao", time.Since(inicio), err)
 	return r, err
 }
-
-var errNaoEncaminha = naoRetentavel{errors.New("provedor da caixa nao encaminha mensagem")}
-
-// naoRetentavel faz o outbox falhar direto, sem reagendar.
-type naoRetentavel struct{ error }
-
-func (naoRetentavel) Retentavel() bool { return false }

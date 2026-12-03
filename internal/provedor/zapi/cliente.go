@@ -20,6 +20,10 @@ import (
 
 const baseURLZAPI = "https://api.z-api.io"
 
+// baseURLOmni e a camada de compatibilidade Z-API da Omni (canal Meta Cloud
+// API): mesmas rotas e corpos da z-api, outro host e outra autenticacao.
+const baseURLOmni = "https://zapi.omni.z-api.io"
+
 // timeoutRequisicao limita cada chamada a z-api. Generoso porque envio de
 // midia manda o arquivo inteiro em base64 no corpo (secao 4.9), mas finito
 // -- o objetivo e nao existir caminho onde o worker fique preso.
@@ -32,7 +36,13 @@ type Cliente struct {
 	instanceID    string
 	instanceToken string
 	clientToken   string
-	http          *http.Client
+	// prefixo e o segmento antes do id: "instances" na z-api, "channels"
+	// na Omni.
+	prefixo string
+	// chaveSecreta e a Secret Key do workspace da Omni, mandada como
+	// Bearer. A Omni recusa o Client-Token.
+	chaveSecreta string
+	http         *http.Client
 }
 
 var _ provedor.Provedor = (*Cliente)(nil)
@@ -49,8 +59,24 @@ func NovoClienteComBase(baseURL, instanceID, instanceToken, clientToken string) 
 	return novoClienteComBase(baseURL, instanceID, instanceToken, clientToken)
 }
 
+// NovoClienteOmni fala com um canal Meta Cloud API da Omni pela camada de
+// compatibilidade: canalID e canalToken vao no path (como instancia e token
+// da z-api) e a Secret Key do workspace vai no Authorization.
+func NovoClienteOmni(canalID, canalToken, chaveSecreta string) *Cliente {
+	return NovoClienteOmniComBase(baseURLOmni, canalID, canalToken, chaveSecreta)
+}
+
+// NovoClienteOmniComBase e NovoClienteOmni com host configuravel (testes).
+func NovoClienteOmniComBase(baseURL, canalID, canalToken, chaveSecreta string) *Cliente {
+	c := novoClienteComBase(baseURL, canalID, canalToken, "")
+	c.prefixo = "channels"
+	c.chaveSecreta = chaveSecreta
+	return c
+}
+
 func novoClienteComBase(baseURL, instanceID, instanceToken, clientToken string) *Cliente {
 	return &Cliente{
+		prefixo:       "instances",
 		baseURL:       baseURL,
 		instanceID:    instanceID,
 		instanceToken: instanceToken,
@@ -63,7 +89,7 @@ func novoClienteComBase(baseURL, instanceID, instanceToken, clientToken string) 
 }
 
 func (c *Cliente) urlInstancia(caminho string) string {
-	return fmt.Sprintf("%s/instances/%s/token/%s/%s", c.baseURL, c.instanceID, c.instanceToken, caminho)
+	return fmt.Sprintf("%s/%s/%s/token/%s/%s", c.baseURL, c.prefixo, c.instanceID, c.instanceToken, caminho)
 }
 
 func (c *Cliente) novaRequisicao(ctx context.Context, metodo, caminho string, corpo io.Reader) (*http.Request, error) {
@@ -74,7 +100,10 @@ func (c *Cliente) novaRequisicao(ctx context.Context, metodo, caminho string, co
 	if corpo != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	if c.clientToken != "" {
+	switch {
+	case c.chaveSecreta != "":
+		req.Header.Set("Authorization", "Bearer "+c.chaveSecreta)
+	case c.clientToken != "":
 		req.Header.Set("Client-Token", c.clientToken)
 	}
 	return req, nil

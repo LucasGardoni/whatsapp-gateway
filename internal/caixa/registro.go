@@ -33,6 +33,11 @@ var ErrDesconhecida = errors.New("caixa desconhecida")
 const (
 	ProvedorZAPI = "zapi"
 	ProvedorFake = "fake"
+	// ProvedorOmni e o canal Meta Cloud API (WhatsApp oficial) da Omni,
+	// falado pela camada de compatibilidade Z-API. Na caixa:
+	// instancia_id = ID do canal, instancia_token = Token do canal,
+	// client_token = Secret Key do workspace (vai como Bearer).
+	ProvedorOmni = "omni"
 )
 
 // Caixa e a linha de `caixa` sem as credenciais expostas: quem precisa do
@@ -224,13 +229,16 @@ func (r *Registro) carregar(ctx context.Context, forcar bool) error {
 // segundo numero em dev sem uma segunda instancia z-api.
 func (r *Registro) Provedor(c Caixa) provedor.Provedor {
 	var p provedor.Provedor
-	if c.Provedor == ProvedorFake {
+	switch c.Provedor {
+	case ProvedorFake:
 		p = r.Fake(c)
-	} else {
+	case ProvedorOmni:
+		p = canalOficial{c: r.clientesDe(c).zapi}
+	default:
 		p = r.clientesDe(c).zapi
 	}
 	if r.observador != nil {
-		return provedorMedido{Provedor: p, caixa: c.Codigo, observador: r.observador}
+		return medir(p, c.Codigo, r.observador)
 	}
 	return p
 }
@@ -260,7 +268,8 @@ func (r *Registro) Fake(c Caixa) *fake.Provedor {
 }
 
 // ZAPI devolve o cliente z-api concreto (fila, qr code, agenda, chamadas).
-// false para caixa que nao e z-api.
+// false para caixa que nao e z-api -- inclusive a Omni: no canal oficial
+// agenda, foto, grupos e fila respondem 422.
 func (r *Registro) ZAPI(c Caixa) (*zapi.Cliente, bool) {
 	if c.Provedor != ProvedorZAPI {
 		return nil, false
@@ -285,6 +294,15 @@ func (r *Registro) clientesDe(c Caixa) clientesDaCaixa {
 		return cl
 	}
 	cl := clientesDaCaixa{chave: chave}
+	if c.Provedor == ProvedorOmni {
+		if r.baseURLZAPI != "" {
+			cl.zapi = zapi.NovoClienteOmniComBase(r.baseURLZAPI, c.instanciaID, c.instanciaToken, c.clientToken)
+		} else {
+			cl.zapi = zapi.NovoClienteOmni(c.instanciaID, c.instanciaToken, c.clientToken)
+		}
+		r.clientes[c.ID] = cl
+		return cl
+	}
 	if r.baseURLZAPI != "" {
 		cl.zapi = zapi.NovoClienteComBase(r.baseURLZAPI, c.instanciaID, c.instanciaToken, c.clientToken)
 		cl.identidade = identidade.NovoClienteComBase(r.baseURLZAPI, c.instanciaID, c.instanciaToken, c.clientToken)
