@@ -46,6 +46,9 @@ type Cliente struct {
 	// a Omni aceita a mensagem com atraso e nao entrega (03/12/2026), e o
 	// atraso so existe para mitigar banimento do WhatsApp Web.
 	semAtrasos bool
+	// baseNativa liga o envio de texto e localizacao pela API nativa da
+	// Omni (omni_nativo.go). Vazio = so camada de compatibilidade.
+	baseNativa string
 	http       *http.Client
 }
 
@@ -67,11 +70,20 @@ func NovoClienteComBase(baseURL, instanceID, instanceToken, clientToken string) 
 // compatibilidade: canalID e canalToken vao no path (como instancia e token
 // da z-api) e a Secret Key do workspace vai no Authorization.
 func NovoClienteOmni(canalID, canalToken, chaveSecreta string) *Cliente {
-	return NovoClienteOmniComBase(baseURLOmni, canalID, canalToken, chaveSecreta)
+	c := novoClienteOmni(baseURLOmni, canalID, canalToken, chaveSecreta)
+	c.baseNativa = baseURLOmniNativa
+	return c
 }
 
-// NovoClienteOmniComBase e NovoClienteOmni com host configuravel (testes).
+// NovoClienteOmniComBase e NovoClienteOmni com host configuravel (testes):
+// compatibilidade e API nativa no mesmo host.
 func NovoClienteOmniComBase(baseURL, canalID, canalToken, chaveSecreta string) *Cliente {
+	c := novoClienteOmni(baseURL, canalID, canalToken, chaveSecreta)
+	c.baseNativa = baseURL
+	return c
+}
+
+func novoClienteOmni(baseURL, canalID, canalToken, chaveSecreta string) *Cliente {
 	c := novoClienteComBase(baseURL, canalID, canalToken, "")
 	c.prefixo = "channels"
 	c.chaveSecreta = chaveSecreta
@@ -126,6 +138,9 @@ type respostaEnviar struct {
 // A mensagem automatica responde a quem acabou de escrever: vai com o
 // menor delay que a z-api aceita e sem "digitando".
 func (c *Cliente) Enviar(ctx context.Context, msg provedor.MensagemTexto) (*provedor.ResultadoEnvio, error) {
+	if c.baseNativa != "" {
+		return c.enviarTextoNativo(ctx, msg.Destinatario, msg.Texto)
+	}
 	if msg.Automatica {
 		return c.enviar(ctx, "send-text", citando(map[string]any{
 			"phone":        msg.Destinatario,
@@ -272,6 +287,9 @@ var _ provedor.EnviadorLocalizacao = (*Cliente)(nil)
 // pede as coordenadas como string: sem nome, vai "Localização"; sem
 // endereco, as proprias coordenadas.
 func (c *Cliente) EnviarLocalizacao(ctx context.Context, msg provedor.MensagemLocalizacao) (*provedor.ResultadoEnvio, error) {
+	if c.baseNativa != "" {
+		return c.enviarLocalizacaoNativa(ctx, msg)
+	}
 	titulo := msg.Nome
 	if titulo == "" {
 		titulo = "Localização"
