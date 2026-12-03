@@ -250,7 +250,7 @@ func (w *Worker) processarMensagem(ctx context.Context, c caixa.Caixa, p provedo
 
 // processar devolve o desfecho: enviada, retentativa, falha ou bloqueada.
 func (w *Worker) processar(ctx context.Context, c caixa.Caixa, p provedor.Provedor, m store.SelecionarPendentesParaEnvioRow) string {
-	destino, err := destinatario(m)
+	destino, err := destinatario(m, c.Provedor == caixa.ProvedorOmni)
 	if err != nil {
 		slog.Error("outbox: mensagem sem destinatario valido, falha definitiva", "mensagem_id", m.ID, "erro", err)
 		w.marcarFalhaDefinitiva(ctx, c, m, err)
@@ -498,7 +498,17 @@ func confiancaParaNumeric(v float64) pgtype.Numeric {
 // destinatario prefere chat_lid -- e a identidade primaria do contato
 // (secao 4.3). Cai para telefone_e164 so quando o lead ainda nao tem lid
 // resolvido. Grupo vai sempre pelo id do grupo (migration 00031).
-func destinatario(m store.SelecionarPendentesParaEnvioRow) (string, error) {
+//
+// soTelefone vale para o canal oficial da Meta: o chat_lid do lead e o @lid
+// da Z-API (o lead e o mesmo em todas as caixas), que a Meta nao conhece --
+// ela aceita o envio e nao entrega.
+func destinatario(m store.SelecionarPendentesParaEnvioRow, soTelefone bool) (string, error) {
+	if soTelefone {
+		if m.TelefoneE164 != nil && *m.TelefoneE164 != "" {
+			return *m.TelefoneE164, nil
+		}
+		return "", fmt.Errorf("mensagem %d: canal oficial exige telefone e o lead nao tem", m.ID)
+	}
 	if m.GrupoID != nil && *m.GrupoID != "" {
 		return *m.GrupoID, nil
 	}

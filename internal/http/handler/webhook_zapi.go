@@ -153,6 +153,12 @@ func (h *WebhookZAPI) processarMensagemRecebida(cx caixa.Caixa, payloadBrutoID i
 	if chatLidCandidato == "" {
 		chatLidCandidato = payload.SenderLid
 	}
+	// no canal oficial o chatLid e o id da Meta (BR.1169939278879945), nao o
+	// @lid do WhatsApp Web: gravado no lead, que e de todas as caixas, as
+	// caixas z-api passariam a mandar para ele.
+	if cx.Provedor == caixa.ProvedorOmni {
+		chatLidCandidato = ""
+	}
 	nomeExibido := payload.SenderName
 	if nomeExibido == "" {
 		nomeExibido = payload.ChatName
