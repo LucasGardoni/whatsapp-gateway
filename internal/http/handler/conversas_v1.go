@@ -134,6 +134,9 @@ type contatoResponse struct {
 	ChatLid      *string `json:"chat_lid"`
 	// GrupoID preenchido = a conversa e de um grupo (migration 00031).
 	GrupoID *string `json:"grupo_id"`
+	// IDExterno preenchido = contato de caixa de aplicativo (migration
+	// 00037), no formato '<aplicacao>:<id>'.
+	IDExterno *string `json:"id_externo"`
 }
 
 type ultimaMensagemResponse struct {
@@ -280,6 +283,7 @@ func (h *ConversasV1) Listar(w http.ResponseWriter, r *http.Request) {
 				TelefoneE164: l.ContatoTelefone,
 				ChatLid:      l.ContatoChatLid,
 				GrupoID:      l.ContatoGrupoID,
+				IDExterno:    l.ContatoIDExterno,
 			},
 			AbertaEm:       formatarTimestamp(l.AbertaEm),
 			NaoLidas:       int(l.NaoLidas),
@@ -765,6 +769,7 @@ func (h *ConversasV1) Abrir(w http.ResponseWriter, r *http.Request) {
 			TelefoneE164: contato.ContatoTelefone,
 			ChatLid:      contato.ContatoChatLid,
 			GrupoID:      contato.ContatoGrupoID,
+			IDExterno:    contato.ContatoIDExterno,
 		},
 	})
 }

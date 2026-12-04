@@ -11,7 +11,7 @@
 -- nao entra em contrato novo.
 SELECT c.id, c.aberta_em, c.fechada_em, cx.codigo AS caixa,
        l.nome AS contato_nome, l.telefone_e164 AS contato_telefone, l.chat_lid AS contato_chat_lid,
-       l.grupo_id AS contato_grupo_id
+       l.grupo_id AS contato_grupo_id, l.id_externo AS contato_id_externo
   FROM conversa c
   JOIN caixa cx ON cx.id = c.caixa_id
   JOIN lead l ON l.id = c.lead_id
@@ -58,6 +58,7 @@ SELECT
     l.telefone_e164 AS contato_telefone,
     l.chat_lid AS contato_chat_lid,
     l.grupo_id AS contato_grupo_id,
+    l.id_externo AS contato_id_externo,
     ultima.id AS ultima_mensagem_id,
     ultima.direcao AS ultima_mensagem_direcao,
     ultima.tipo AS ultima_mensagem_tipo,
@@ -137,8 +138,9 @@ SELECT m.id, m.direcao, m.tipo, m.texto, COALESCE(m.midia_caminho, m.midia_recup
        ref.direcao AS responde_a_direcao,
        ref.tipo AS responde_a_tipo,
        ref.texto AS responde_a_texto,
-       CASE WHEN m.tipo = 'outro' THEN m.payload_bruto -> 'contact' END AS contato_bruto,
-       CASE WHEN m.tipo = 'outro' THEN m.payload_bruto -> 'location' END AS localizacao_bruto
+       -- ::jsonb: sem o cast o sqlc nao infere o tipo do CASE e gera interface{}.
+       (CASE WHEN m.tipo = 'outro' THEN m.payload_bruto -> 'contact' END)::jsonb AS contato_bruto,
+       (CASE WHEN m.tipo = 'outro' THEN m.payload_bruto -> 'location' END)::jsonb AS localizacao_bruto
   FROM mensagem m
   LEFT JOIN ultima_edicao ed ON ed.mensagem_id = m.id
   LEFT JOIN mensagem ref ON ref.id = m.responde_a_id

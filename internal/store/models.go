@@ -150,6 +150,7 @@ type Lead struct {
 	ProximoPassoEm     pgtype.Timestamp `json:"proximo_passo_em"`
 	Notas              *string          `json:"notas"`
 	GrupoID            *string          `json:"grupo_id"`
+	IDExterno          *string          `json:"id_externo"`
 }
 
 type LeadPayloadBruto struct {

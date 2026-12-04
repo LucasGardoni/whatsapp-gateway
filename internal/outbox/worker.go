@@ -250,7 +250,7 @@ func (w *Worker) processarMensagem(ctx context.Context, c caixa.Caixa, p provedo
 
 // processar devolve o desfecho: enviada, retentativa, falha ou bloqueada.
 func (w *Worker) processar(ctx context.Context, c caixa.Caixa, p provedor.Provedor, m store.SelecionarPendentesParaEnvioRow) string {
-	destino, err := destinatario(m, c.Provedor == caixa.ProvedorOmni)
+	destino, err := destinatario(m, c.Provedor)
 	if err != nil {
 		slog.Error("outbox: mensagem sem destinatario valido, falha definitiva", "mensagem_id", m.ID, "erro", err)
 		w.marcarFalhaDefinitiva(ctx, c, m, err)
@@ -499,11 +499,20 @@ func confiancaParaNumeric(v float64) pgtype.Numeric {
 // (secao 4.3). Cai para telefone_e164 so quando o lead ainda nao tem lid
 // resolvido. Grupo vai sempre pelo id do grupo (migration 00031).
 //
-// soTelefone vale para o canal oficial da Meta: o chat_lid do lead e o @lid
+// O canal oficial da Meta vai so por telefone: o chat_lid do lead e o @lid
 // da Z-API (o lead e o mesmo em todas as caixas), que a Meta nao conhece --
 // ela aceita o envio e nao entrega.
-func destinatario(m store.SelecionarPendentesParaEnvioRow, soTelefone bool) (string, error) {
-	if soTelefone {
+//
+// A caixa de aplicativo vai so por id_externo (migration 00037): o lead dela
+// nao tem telefone, e um lead de WhatsApp nunca pode virar destino de app.
+func destinatario(m store.SelecionarPendentesParaEnvioRow, tipoProvedor string) (string, error) {
+	if tipoProvedor == caixa.ProvedorApp {
+		if m.IDExterno != nil && *m.IDExterno != "" {
+			return *m.IDExterno, nil
+		}
+		return "", fmt.Errorf("mensagem %d: caixa de aplicativo exige id_externo e o lead nao tem", m.ID)
+	}
+	if tipoProvedor == caixa.ProvedorOmni {
 		if m.TelefoneE164 != nil && *m.TelefoneE164 != "" {
 			return *m.TelefoneE164, nil
 		}

@@ -26,7 +26,8 @@ WITH selecionadas AS (
 -- quando a citada ainda nao saiu, e ai o envio segue sem citar.
 -- encaminhada_* e a original do encaminhamento (migration 00032): o
 -- messageId dela e o chat onde ela esta, que a z-api pede no forward.
-SELECT a.id, a.conversa_id, a.tipo, a.texto, a.midia_caminho, a.tentativas, a.dlp_isento_por, a.automatica, lead.chat_lid, lead.telefone_e164, lead.grupo_id, c.corretor_id,
+-- id_externo e o destino da caixa de aplicativo (migration 00037).
+SELECT a.id, a.conversa_id, a.tipo, a.texto, a.midia_caminho, a.tentativas, a.dlp_isento_por, a.automatica, lead.chat_lid, lead.telefone_e164, lead.grupo_id, lead.id_externo, c.corretor_id,
        ref.provedor_msg_id AS responde_a_provedor_msg_id,
        enc.provedor_msg_id AS encaminhada_provedor_msg_id,
        enc_lead.grupo_id AS encaminhada_grupo_id,

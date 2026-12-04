@@ -234,6 +234,8 @@ func (r *Registro) Provedor(c Caixa) provedor.Provedor {
 		p = r.Fake(c)
 	case ProvedorOmni:
 		p = canalOficial{c: r.clientesDe(c).zapi}
+	case ProvedorApp:
+		p = canalApp{}
 	default:
 		p = r.clientesDe(c).zapi
 	}
@@ -251,6 +253,8 @@ func (r *Registro) Editor(c Caixa) (provedor.Editor, bool) {
 		return r.Fake(c), true
 	case ProvedorZAPI:
 		return r.clientesDe(c).zapi, true
+	case ProvedorApp:
+		return canalApp{}, true
 	}
 	return nil, false
 }

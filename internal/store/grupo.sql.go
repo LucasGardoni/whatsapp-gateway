@@ -56,7 +56,7 @@ func (q *Queries) BuscarGrupoDaConversa(ctx context.Context, id int64) (BuscarGr
 }
 
 const buscarLeadPorGrupo = `-- name: BuscarLeadPorGrupo :one
-SELECT id, nome, telefone_e164, chat_lid, origem, empreendimento_id, lote_id, estado, corretor_id, criado_em, ad_source_id, ctwa_clid, estagio_comercial, estagio_entrou_em, valor, nome_empreendimento, tipologia, forma_pagamento, proximo_passo_texto, proximo_passo_em, notas, grupo_id FROM lead WHERE grupo_id = $1
+SELECT id, nome, telefone_e164, chat_lid, origem, empreendimento_id, lote_id, estado, corretor_id, criado_em, ad_source_id, ctwa_clid, estagio_comercial, estagio_entrou_em, valor, nome_empreendimento, tipologia, forma_pagamento, proximo_passo_texto, proximo_passo_em, notas, grupo_id, id_externo FROM lead WHERE grupo_id = $1
 `
 
 func (q *Queries) BuscarLeadPorGrupo(ctx context.Context, grupoID *string) (Lead, error) {
@@ -85,6 +85,7 @@ func (q *Queries) BuscarLeadPorGrupo(ctx context.Context, grupoID *string) (Lead
 		&i.ProximoPassoEm,
 		&i.Notas,
 		&i.GrupoID,
+		&i.IDExterno,
 	)
 	return i, err
 }
@@ -119,7 +120,7 @@ func (q *Queries) BuscarUltimaConversaPorLead(ctx context.Context, arg BuscarUlt
 const criarLeadGrupo = `-- name: CriarLeadGrupo :one
 INSERT INTO lead (nome, grupo_id, origem, estado)
 VALUES ($1, $2, 'grupo', 'novo')
-RETURNING id, nome, telefone_e164, chat_lid, origem, empreendimento_id, lote_id, estado, corretor_id, criado_em, ad_source_id, ctwa_clid, estagio_comercial, estagio_entrou_em, valor, nome_empreendimento, tipologia, forma_pagamento, proximo_passo_texto, proximo_passo_em, notas, grupo_id
+RETURNING id, nome, telefone_e164, chat_lid, origem, empreendimento_id, lote_id, estado, corretor_id, criado_em, ad_source_id, ctwa_clid, estagio_comercial, estagio_entrou_em, valor, nome_empreendimento, tipologia, forma_pagamento, proximo_passo_texto, proximo_passo_em, notas, grupo_id, id_externo
 `
 
 type CriarLeadGrupoParams struct {
@@ -153,6 +154,7 @@ func (q *Queries) CriarLeadGrupo(ctx context.Context, arg CriarLeadGrupoParams) 
 		&i.ProximoPassoEm,
 		&i.Notas,
 		&i.GrupoID,
+		&i.IDExterno,
 	)
 	return i, err
 }

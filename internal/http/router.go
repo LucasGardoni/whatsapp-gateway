@@ -48,6 +48,9 @@ func NovoRouter(
 	caixasV1 *handler.CaixasV1,
 	midias *handler.MidiasV1,
 	grupos *handler.GruposV1,
+	// entradas recebe a mensagem que o contato escreveu no app de uma
+	// aplicacao, para caixa de aplicativo (migration 00037).
+	entradas *handler.EntradasV1,
 	metricas *handler.Metricas,
 	// caixas resolve o segredo do path dos webhooks da z-api em caixa (G1):
 	// cada numero tem o seu, e e ele que diz de onde veio o callback.
@@ -279,6 +282,10 @@ func NovoRouter(
 			r.Post("/v1/grupos/entrar", grupos.Entrar)
 			r.Get("/v1/conversas/{id}/grupo", grupos.Metadata)
 			r.Post("/v1/conversas/{id}/grupo/sair", grupos.Sair)
+			// caixa de aplicativo (migration 00037): a aplicacao entrega o que
+			// o contato escreveu no app dela. E a contraparte autenticada do
+			// webhook do provedor -- recusa caixa que nao e de aplicativo.
+			r.Post("/v1/entradas", entradas.Criar)
 		})
 	}
 
