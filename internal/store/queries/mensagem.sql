@@ -19,10 +19,11 @@ SELECT * FROM conversa WHERE id = $1;
 -- dlp_isento_por so chega aqui depois de o handler conferir
 -- aplicacao.pode_isentar_dlp (migration 00027).
 --
--- autor, responde_a_id (migration 00030) e encaminhada_de_id (00032) ficam
+-- autor, responde_a_id (migration 00030), encaminhada_de_id (00032) e
+-- mencionados (00038) ficam
 -- fora do hash: sao campos novos, e a cadeia ja gravada continua
 -- verificavel com a formula 2.
-INSERT INTO mensagem (conversa_id, direcao, tipo, texto, midia_caminho, provedor, aplicacao_id, dlp_isento_por, automatica, autor, responde_a_id, encaminhada_de_id)
+INSERT INTO mensagem (conversa_id, direcao, tipo, texto, midia_caminho, provedor, aplicacao_id, dlp_isento_por, automatica, autor, responde_a_id, encaminhada_de_id, mencionados)
 VALUES (
     sqlc.arg(conversa_id),
     'saida',
@@ -35,7 +36,8 @@ VALUES (
     sqlc.arg(automatica),
     sqlc.narg(autor),
     sqlc.narg(responde_a_id),
-    sqlc.narg(encaminhada_de_id)
+    sqlc.narg(encaminhada_de_id),
+    sqlc.narg(mencionados)::text[]
 )
 RETURNING *;
 

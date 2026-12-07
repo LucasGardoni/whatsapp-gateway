@@ -52,6 +52,9 @@ type Requisicao struct {
 	// conversa da mesma caixa. Com ele, tipo/texto/midia_caminho vem da
 	// original e nao do corpo.
 	EncaminhaDe int64 `json:"encaminha_de"`
+	// Mencionados sao os numeros (so digitos) marcados com @ no grupo. O
+	// texto leva "@<numero>" e a z-api pede a lista em `mentioned`.
+	Mencionados []string `json:"mencionados"`
 
 	// canal=interno -- opaco de ponta a ponta. ConteudoCifrado chega em
 	// base64 (nonce || ciphertext) so porque JSON nao carrega bytes.

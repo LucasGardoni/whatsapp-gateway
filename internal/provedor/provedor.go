@@ -26,6 +26,9 @@ type MensagemTexto struct {
 	Automatica bool
 	// RespondeA e o id do provedor da mensagem citada. Vazio envia sem citar.
 	RespondeA string
+	// Mencionados sao os numeros marcados com @ (grupo); o texto ja traz
+	// "@<numero>" de cada um.
+	Mencionados []string
 }
 
 // MensagemMidia e o anexo a enviar (fase 9). Tipo segue o vocabulario de

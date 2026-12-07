@@ -96,13 +96,40 @@ func (h *ConversasV1) Foto(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	caminho, modificado, err := h.fotos.arquivo(r.Context(), conversa)
+	caminho, modificado, err := h.fotos.arquivo(r.Context(), strconv.FormatInt(conversa.ID, 10), conversa.Caixa, identificadoresDaFoto(conversa))
+	h.fotos.servir(w, r, caminho, modificado, err, "conversa", conversaID)
+}
+
+// FotoTelefone atende GET /v1/contatos/{telefone}/foto?caixa=: a foto de
+// perfil de um numero sem conversa propria, como o participante de um
+// grupo. 404 = sem foto.
+func (h *ConversasV1) FotoTelefone(w http.ResponseWriter, r *http.Request) {
+	if h.fotos == nil {
+		http.Error(w, "foto nao configurada", http.StatusNotFound)
+		return
+	}
+	telefone := chi.URLParam(r, "telefone")
+	if !telefoneDeContatoValido(telefone) {
+		http.Error(w, "telefone invalido", http.StatusBadRequest)
+		return
+	}
+	cx, ok := caixaDaRequisicao(w, r, h.fotos.caixas, r.URL.Query().Get("caixa"))
+	if !ok {
+		return
+	}
+	chave := "t" + strconv.FormatInt(cx.ID, 10) + "_" + strings.ReplaceAll(telefone, "@", "_")
+	caminho, modificado, err := h.fotos.arquivo(r.Context(), chave, cx.Codigo, identificadoresDoTelefone(telefone))
+	h.fotos.servir(w, r, caminho, modificado, err, "telefone", telefone)
+}
+
+// servir responde com a foto achada por arquivo, ou 404 sem foto.
+func (f *fotosContato) servir(w http.ResponseWriter, r *http.Request, caminho string, modificado time.Time, err error, tipo string, id any) {
 	if errors.Is(err, errSemFoto) {
 		http.Error(w, "sem foto", http.StatusNotFound)
 		return
 	}
 	if err != nil {
-		slog.Warn("conversas v1: foto do contato", "conversa_id", conversaID, "erro", err)
+		slog.Warn("conversas v1: foto do contato", tipo, id, "erro", err)
 		http.Error(w, "foto indisponivel", http.StatusNotFound)
 		return
 	}
@@ -126,10 +153,11 @@ func (h *ConversasV1) Foto(w http.ResponseWriter, r *http.Request) {
 }
 
 // arquivo devolve a foto guardada ainda valida, ou busca de novo. Falha do
-// provedor com foto antiga em disco serve a antiga.
-func (f *fotosContato) arquivo(ctx context.Context, c store.BuscarConversaComContatoPorIDRow) (string, time.Time, error) {
-	foto := filepath.Join(f.diretorio, strconv.FormatInt(c.ID, 10)+".img")
-	sem := filepath.Join(f.diretorio, strconv.FormatInt(c.ID, 10)+".sem")
+// provedor com foto antiga em disco serve a antiga. `chave` nomeia o arquivo
+// (id da conversa, ou "t<caixa>_<telefone>"); `ids` sao os jeitos de pedir.
+func (f *fotosContato) arquivo(ctx context.Context, chave, caixaCodigo string, ids []string) (string, time.Time, error) {
+	foto := filepath.Join(f.diretorio, chave+".img")
+	sem := filepath.Join(f.diretorio, chave+".sem")
 
 	if caminho, em, ok := f.guardada(foto, sem); ok {
 		return caminho, em, nil
@@ -151,7 +179,7 @@ func (f *fotosContato) arquivo(ctx context.Context, c store.BuscarConversaComCon
 		return "", time.Time{}, errSemFoto
 	}
 
-	err := f.buscar(ctx, c, foto)
+	err := f.buscar(ctx, caixaCodigo, ids, foto)
 	if err == nil {
 		os.Remove(sem)
 		info, errStat := os.Stat(foto)
@@ -162,7 +190,7 @@ func (f *fotosContato) arquivo(ctx context.Context, c store.BuscarConversaComCon
 	}
 
 	if info, errStat := os.Stat(foto); errStat == nil && !errors.Is(err, errSemFoto) {
-		slog.Warn("conversas v1: foto do contato, servindo a antiga", "conversa_id", c.ID, "erro", err)
+		slog.Warn("conversas v1: foto do contato, servindo a antiga", "chave", chave, "erro", err)
 		// A antiga vale mais um pouco: sem isto cada pedido voltava a z-api fora do ar.
 		recuo := time.Now().Add(ttlErroFotoContato - ttlFotoContato)
 		os.Chtimes(foto, recuo, recuo)
@@ -203,10 +231,10 @@ func (f *fotosContato) marcarSemFoto(sem string, definitivo bool) {
 	}
 }
 
-func (f *fotosContato) buscar(ctx context.Context, c store.BuscarConversaComContatoPorIDRow, destino string) error {
-	cx, err := f.caixas.PorCodigo(ctx, c.Caixa)
+func (f *fotosContato) buscar(ctx context.Context, caixaCodigo string, ids []string, destino string) error {
+	cx, err := f.caixas.PorCodigo(ctx, caixaCodigo)
 	if err != nil {
-		return fmt.Errorf("caixa %s: %w", c.Caixa, err)
+		return fmt.Errorf("caixa %s: %w", caixaCodigo, err)
 	}
 	p := f.provedor(cx)
 	if p == nil {
@@ -217,7 +245,7 @@ func (f *fotosContato) buscar(ctx context.Context, c store.BuscarConversaComCont
 
 	// O primeiro identificador que devolver link vale; sem link em todos = sem foto.
 	link := ""
-	for _, phone := range identificadoresDaFoto(c) {
+	for _, phone := range ids {
 		if link, err = p.FotoPerfil(chamada, phone); err != nil {
 			return err
 		}
@@ -267,16 +295,33 @@ func identificadoresDaFoto(c store.BuscarConversaComContatoPorIDRow) []string {
 	if g := strings.TrimSpace(deref(c.ContatoGrupoID)); g != "" {
 		return []string{g}
 	}
-	var ids []string
-	if tel := strings.TrimPrefix(strings.TrimSpace(deref(c.ContatoTelefone)), "+"); tel != "" {
-		ids = append(ids, tel)
-		// 55 + DDD + 9 + 8 digitos
-		if len(tel) == 13 && strings.HasPrefix(tel, "55") && tel[4] == '9' {
-			ids = append(ids, tel[:4]+tel[5:])
-		}
-	}
+	ids := identificadoresDoTelefone(strings.TrimPrefix(strings.TrimSpace(deref(c.ContatoTelefone)), "+"))
 	if lid := strings.TrimSpace(deref(c.ContatoChatLid)); lid != "" {
 		ids = append(ids, lid)
 	}
 	return ids
+}
+
+// identificadoresDoTelefone e o numero e, para celular brasileiro, o mesmo
+// sem o nono digito (55 + DDD + 9 + 8 digitos). @lid vai como veio.
+func identificadoresDoTelefone(tel string) []string {
+	if tel == "" {
+		return nil
+	}
+	ids := []string{tel}
+	if len(tel) == 13 && strings.HasPrefix(tel, "55") && tel[4] == '9' {
+		ids = append(ids, tel[:4]+tel[5:])
+	}
+	return ids
+}
+
+// telefoneDeContatoValido aceita so digitos (8 a 15) ou "<digitos>@lid":
+// o valor vai para o caminho da z-api e para o nome do arquivo guardado.
+func telefoneDeContatoValido(tel string) bool {
+	numero, lid := strings.CutSuffix(tel, "@lid")
+	max := 15
+	if lid {
+		max = 20
+	}
+	return len(numero) >= 8 && len(numero) <= max && strings.Trim(numero, "0123456789") == ""
 }

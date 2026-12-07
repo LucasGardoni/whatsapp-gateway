@@ -272,6 +272,11 @@ func NovoRouter(
 			r.Post("/v1/conversas", conversas.Abrir)
 			// G5: agenda da instancia, para sincronizacao agendada.
 			r.Get("/v1/contatos", contatos.Listar)
+			// perfil e foto de numero avulso (participante de grupo) e salvar
+			// na agenda do celular da caixa.
+			r.Post("/v1/contatos", contatos.Adicionar)
+			r.Get("/v1/contatos/{telefone}", contatos.Perfil)
+			r.Get("/v1/contatos/{telefone}/foto", conversas.FotoTelefone)
 			// G1: numeros ativos, para a aplicacao ligar o cadastro dela.
 			r.Get("/v1/caixas", caixasV1.Listar)
 			// G9: upload do anexo; devolve o midia_caminho de POST /v1/mensagens.

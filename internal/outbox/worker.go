@@ -270,6 +270,10 @@ func (w *Worker) processar(ctx context.Context, c caixa.Caixa, p provedor.Proved
 	if m.Tipo == mensagem.TipoLocalizacao {
 		textoDLP = mensagem.TextoLivreDaLocalizacao(legenda)
 	}
+	// marcacao em grupo: o "@<numero>" de quem foi marcado nao e telefone passado.
+	if len(m.Mencionados) > 0 {
+		textoDLP = mensagem.TextoSemMencoes(textoDLP, m.Mencionados)
+	}
 	if textoDLP != "" {
 		veredito := w.dlp.Avaliar(textoDLP)
 		if m.DlpIsentoPor != nil {
@@ -366,7 +370,7 @@ func (w *Worker) enviar(ctx context.Context, p provedor.Provedor, m store.Seleci
 		if legenda == "" {
 			return nil, fmt.Errorf("mensagem %d: tipo texto sem conteudo", m.ID), false
 		}
-		resultado, err = p.Enviar(ctx, provedor.MensagemTexto{Destinatario: destino, Texto: legenda, Automatica: m.Automatica, RespondeA: deref(m.RespondeAProvedorMsgID)})
+		resultado, err = p.Enviar(ctx, provedor.MensagemTexto{Destinatario: destino, Texto: legenda, Automatica: m.Automatica, RespondeA: deref(m.RespondeAProvedorMsgID), Mencionados: m.Mencionados})
 		return resultado, err, true
 	}
 

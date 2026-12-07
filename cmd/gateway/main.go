@@ -135,7 +135,7 @@ func run() error {
 	zapiAdmin := handler.NovoZAPIAdmin(caixas)
 	canais := handler.NovoCanais(pool)
 	conversas := handler.NovoConversasV1(pool, caixas).ComMidiaDir(cfg.MidiaDir).ComAlteracao(caixas, motorDLP, eventosWhatsApp).ComFotos(caixas)
-	contatos := handler.NovoContatosV1(caixas)
+	contatos := handler.NovoContatosV1(caixas).ComPerfis(caixas)
 	caixasV1 := handler.NovoCaixasV1(caixas)
 	midias := handler.NovoMidiasV1(cfg.MidiaDir, int64(cfg.MidiaUploadMaxBytes))
 	grupos := handler.NovoGruposV1(pool, caixas)

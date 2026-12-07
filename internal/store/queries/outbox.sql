@@ -17,7 +17,7 @@ WITH selecionadas AS (
     SET status = 'enviando'
     FROM selecionadas s
     WHERE m.id = s.id
-    RETURNING m.id, m.conversa_id, m.tipo, m.texto, m.midia_caminho, m.tentativas, m.dlp_isento_por, m.automatica, m.responde_a_id, m.encaminhada_de_id
+    RETURNING m.id, m.conversa_id, m.tipo, m.texto, m.midia_caminho, m.tentativas, m.dlp_isento_por, m.automatica, m.responde_a_id, m.encaminhada_de_id, m.mencionados
 )
 -- conversa_id e corretor_id alimentam a publicacao do evento sse apos o
 -- envio (fase 7) -- sem eles o worker nao sabe pra qual corretor notificar.
@@ -27,7 +27,8 @@ WITH selecionadas AS (
 -- encaminhada_* e a original do encaminhamento (migration 00032): o
 -- messageId dela e o chat onde ela esta, que a z-api pede no forward.
 -- id_externo e o destino da caixa de aplicativo (migration 00037).
-SELECT a.id, a.conversa_id, a.tipo, a.texto, a.midia_caminho, a.tentativas, a.dlp_isento_por, a.automatica, lead.chat_lid, lead.telefone_e164, lead.grupo_id, lead.id_externo, c.corretor_id,
+-- mencionados sao os numeros marcados com @ no grupo (migration 00038).
+SELECT a.id, a.conversa_id, a.tipo, a.texto, a.midia_caminho, a.tentativas, a.dlp_isento_por, a.automatica, a.mencionados, lead.chat_lid, lead.telefone_e164, lead.grupo_id, lead.id_externo, c.corretor_id,
        ref.provedor_msg_id AS responde_a_provedor_msg_id,
        enc.provedor_msg_id AS encaminhada_provedor_msg_id,
        enc_lead.grupo_id AS encaminhada_grupo_id,

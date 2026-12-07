@@ -194,6 +194,7 @@ type Mensagem struct {
 	NotificacaoParametros []string         `json:"notificacao_parametros"`
 	EncaminhadaDeID       *int64           `json:"encaminhada_de_id"`
 	MidiaRecuperada       *string          `json:"midia_recuperada"`
+	Mencionados           []string         `json:"mencionados"`
 }
 
 type MensagemAlteracao struct {

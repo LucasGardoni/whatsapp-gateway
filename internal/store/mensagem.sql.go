@@ -70,7 +70,7 @@ func (q *Queries) BuscarMensagemParaEncaminhar(ctx context.Context, arg BuscarMe
 }
 
 const criarMensagemSaida = `-- name: CriarMensagemSaida :one
-INSERT INTO mensagem (conversa_id, direcao, tipo, texto, midia_caminho, provedor, aplicacao_id, dlp_isento_por, automatica, autor, responde_a_id, encaminhada_de_id)
+INSERT INTO mensagem (conversa_id, direcao, tipo, texto, midia_caminho, provedor, aplicacao_id, dlp_isento_por, automatica, autor, responde_a_id, encaminhada_de_id, mencionados)
 VALUES (
     $1,
     'saida',
@@ -83,22 +83,24 @@ VALUES (
     $7,
     $8,
     $9,
-    $10
+    $10,
+    $11::text[]
 )
-RETURNING id, conversa_id, direcao, tipo, texto, midia_caminho, provedor, provedor_msg_id, zaap_id, status, tentativas, tentar_em, payload_bruto, criado_em, hash_anterior, hash, ultimo_erro, aplicacao_id, dlp_isento_por, automatica, autor, responde_a_id, editada_em, excluida_em, excluida_por, participante_telefone, participante_lid, participante_nome, notificacao, notificacao_parametros, encaminhada_de_id, midia_recuperada
+RETURNING id, conversa_id, direcao, tipo, texto, midia_caminho, provedor, provedor_msg_id, zaap_id, status, tentativas, tentar_em, payload_bruto, criado_em, hash_anterior, hash, ultimo_erro, aplicacao_id, dlp_isento_por, automatica, autor, responde_a_id, editada_em, excluida_em, excluida_por, participante_telefone, participante_lid, participante_nome, notificacao, notificacao_parametros, encaminhada_de_id, midia_recuperada, mencionados
 `
 
 type CriarMensagemSaidaParams struct {
-	ConversaID      int64   `json:"conversa_id"`
-	Tipo            string  `json:"tipo"`
-	Texto           *string `json:"texto"`
-	MidiaCaminho    *string `json:"midia_caminho"`
-	AplicacaoID     *int64  `json:"aplicacao_id"`
-	DlpIsentoPor    *string `json:"dlp_isento_por"`
-	Automatica      bool    `json:"automatica"`
-	Autor           *string `json:"autor"`
-	RespondeAID     *int64  `json:"responde_a_id"`
-	EncaminhadaDeID *int64  `json:"encaminhada_de_id"`
+	ConversaID      int64    `json:"conversa_id"`
+	Tipo            string   `json:"tipo"`
+	Texto           *string  `json:"texto"`
+	MidiaCaminho    *string  `json:"midia_caminho"`
+	AplicacaoID     *int64   `json:"aplicacao_id"`
+	DlpIsentoPor    *string  `json:"dlp_isento_por"`
+	Automatica      bool     `json:"automatica"`
+	Autor           *string  `json:"autor"`
+	RespondeAID     *int64   `json:"responde_a_id"`
+	EncaminhadaDeID *int64   `json:"encaminhada_de_id"`
+	Mencionados     []string `json:"mencionados"`
 }
 
 // mensagem criada pelo CRM via POST /api/mensagens (fase 7). Direcao e
@@ -118,7 +120,8 @@ type CriarMensagemSaidaParams struct {
 // dlp_isento_por so chega aqui depois de o handler conferir
 // aplicacao.pode_isentar_dlp (migration 00027).
 //
-// autor, responde_a_id (migration 00030) e encaminhada_de_id (00032) ficam
+// autor, responde_a_id (migration 00030), encaminhada_de_id (00032) e
+// mencionados (00038) ficam
 // fora do hash: sao campos novos, e a cadeia ja gravada continua
 // verificavel com a formula 2.
 func (q *Queries) CriarMensagemSaida(ctx context.Context, arg CriarMensagemSaidaParams) (Mensagem, error) {
@@ -133,6 +136,7 @@ func (q *Queries) CriarMensagemSaida(ctx context.Context, arg CriarMensagemSaida
 		arg.Autor,
 		arg.RespondeAID,
 		arg.EncaminhadaDeID,
+		arg.Mencionados,
 	)
 	var i Mensagem
 	err := row.Scan(
@@ -168,6 +172,7 @@ func (q *Queries) CriarMensagemSaida(ctx context.Context, arg CriarMensagemSaida
 		&i.NotificacaoParametros,
 		&i.EncaminhadaDeID,
 		&i.MidiaRecuperada,
+		&i.Mencionados,
 	)
 	return i, err
 }

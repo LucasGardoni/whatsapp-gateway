@@ -246,6 +246,7 @@ func (e entregadorWhatsApp) Persistir(ctx context.Context, q *store.Queries, app
 		Autor:           naoVazio(strings.TrimSpace(req.Autor)),
 		RespondeAID:     respondeA,
 		EncaminhadaDeID: encaminhadaDe,
+		Mencionados:     mencionadosDoTexto(req.Mencionados, msg.Tipo, msg.Texto),
 	})
 	if err != nil {
 		return Entrega{}, fmt.Errorf("criar mensagem de saida: %w", err)
@@ -419,4 +420,34 @@ func (entregadorInterno) Persistir(ctx context.Context, q *store.Queries, app *m
 		// nao tem. Divergencia consciente de 6.1, registrada na fase 5.
 		Status: "registrada",
 	}, nil
+}
+
+// maxMencionados segura uma lista absurda: grupo do WhatsApp tem ate 1024
+// participantes, mas ninguem marca mais que algumas dezenas numa mensagem.
+const maxMencionados = 64
+
+// mencionadosDoTexto fica so com os numeros que estao marcados no texto
+// ("@<numero>"), sem repetir. Menção que nao aparece no texto a z-api
+// ignora; mandar mesmo assim so confunde quem le o registro depois.
+func mencionadosDoTexto(pedidos []string, tipo, texto string) []string {
+	if tipo != mensagem.TipoTexto || len(pedidos) == 0 {
+		return nil
+	}
+	vistos := map[string]bool{}
+	var ok []string
+	for _, numero := range pedidos {
+		numero = strings.TrimSpace(numero)
+		if len(numero) < 8 || len(numero) > 15 || strings.Trim(numero, "0123456789") != "" || vistos[numero] {
+			continue
+		}
+		if !strings.Contains(texto, "@"+numero) {
+			continue
+		}
+		vistos[numero] = true
+		ok = append(ok, numero)
+		if len(ok) == maxMencionados {
+			break
+		}
+	}
+	return ok
 }

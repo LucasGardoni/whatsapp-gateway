@@ -28,6 +28,9 @@ type ContatosV1 struct {
 
 	mu    sync.Mutex
 	cache map[string]paginaContatosCache
+
+	// perfis liga o perfil de um numero e o salvar na agenda (ComPerfis).
+	perfis *perfisContato
 }
 
 type fonteContatos interface {

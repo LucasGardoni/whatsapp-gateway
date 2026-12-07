@@ -142,18 +142,27 @@ func (c *Cliente) Enviar(ctx context.Context, msg provedor.MensagemTexto) (*prov
 		return c.enviarTextoNativo(ctx, msg.Destinatario, msg.Texto)
 	}
 	if msg.Automatica {
-		return c.enviar(ctx, "send-text", citando(map[string]any{
+		return c.enviar(ctx, "send-text", mencionando(citando(map[string]any{
 			"phone":        msg.Destinatario,
 			"message":      msg.Texto,
 			"delayMessage": 1,
-		}, msg.RespondeA))
+		}, msg.RespondeA), msg.Mencionados))
 	}
-	return c.enviar(ctx, "send-text", citando(map[string]any{
+	return c.enviar(ctx, "send-text", mencionando(citando(map[string]any{
 		"phone":        msg.Destinatario,
 		"message":      msg.Texto,
 		"delayMessage": 3,
 		"delayTyping":  delayTyping(msg.Texto),
-	}, msg.RespondeA))
+	}, msg.RespondeA), msg.Mencionados))
+}
+
+// mencionando poe os marcados com @ no corpo (`mentioned`, so digitos): sem
+// a lista, o "@<numero>" do texto chega como texto comum.
+func mencionando(corpo map[string]any, mencionados []string) map[string]any {
+	if len(mencionados) > 0 {
+		corpo["mentioned"] = mencionados
+	}
+	return corpo
 }
 
 // citando poe a mensagem citada no corpo: na z-api o campo e `messageId`
