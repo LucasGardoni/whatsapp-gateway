@@ -1,0 +1,4 @@
+# Scripts que rodam no Linux (appsmre01) precisam de LF mesmo com core.autocrlf=true.
+*.sh text eol=lf
+deploy/linux/Dockerfile text eol=lf
+deploy/linux/docker-compose.yml text eol=lf

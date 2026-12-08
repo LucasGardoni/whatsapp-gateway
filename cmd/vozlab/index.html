@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prova de rede da voz</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 640px; margin: 24px auto; padding: 0 16px; color: #222; }
+  button { font-size: 16px; padding: 10px 18px; margin: 4px 4px 4px 0; cursor: pointer; }
+  label { display: block; margin: 12px 0; }
+  table { border-collapse: collapse; width: 100%; margin-top: 16px; }
+  td { border-bottom: 1px solid #ddd; padding: 6px 4px; }
+  td:first-child { color: #666; width: 45%; }
+  #log { background: #f5f5f5; padding: 8px; font: 12px monospace; white-space: pre-wrap; max-height: 240px; overflow: auto; }
+</style>
+</head>
+<body>
+<h2>Prova de rede da voz (eco)</h2>
+<p>Fale no microfone: o áudio vai até o servidor e volta. Use fone para não fazer microfonia.</p>
+<label><input type="checkbox" id="soTcp"> Forçar reserva TCP (servidor não oferece UDP)</label>
+<button id="iniciar">Iniciar eco</button>
+<button id="parar" disabled>Parar</button>
+<audio id="audio" autoplay></audio>
+<table>
+  <tr><td>Estado</td><td id="estado">parado</td></tr>
+  <tr><td>Até conectar</td><td id="tConectar">-</td></tr>
+  <tr><td>Par escolhido (local)</td><td id="parLocal">-</td></tr>
+  <tr><td>Par escolhido (servidor)</td><td id="parRemoto">-</td></tr>
+  <tr><td>Ida e volta (RTT)</td><td id="rtt">-</td></tr>
+  <tr><td>Perda no retorno</td><td id="perda">-</td></tr>
+  <tr><td>Jitter no retorno</td><td id="jitter">-</td></tr>
+</table>
+<h3>Log</h3>
+<div id="log"></div>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  let pc = null, stream = null, timer = null, t0 = 0;
+
+  const log = (msg) => { $('log').textContent += new Date().toLocaleTimeString() + '  ' + msg + '\n'; };
+
+  async function esperarColeta(conn, prazoMs) {
+    if (conn.iceGatheringState === 'complete') return;
+    await new Promise((ok) => {
+      const fim = setTimeout(ok, prazoMs);
+      conn.addEventListener('icegatheringstatechange', () => {
+        if (conn.iceGatheringState === 'complete') { clearTimeout(fim); ok(); }
+      });
+    });
+  }
+
+  async function lerStats() {
+    if (!pc) return;
+    const stats = await pc.getStats();
+    let par = null;
+    stats.forEach((s) => { if (s.type === 'transport' && s.selectedCandidatePairId) par = stats.get(s.selectedCandidatePairId); });
+    if (!par) stats.forEach((s) => { if (s.type === 'candidate-pair' && s.nominated && s.state === 'succeeded') par = s; });
+    if (par) {
+      const l = stats.get(par.localCandidateId), r = stats.get(par.remoteCandidateId);
+      if (l) $('parLocal').textContent = `${l.candidateType} ${l.protocol} ${l.address || l.ip || ''}:${l.port}`;
+      if (r) $('parRemoto').textContent = `${r.candidateType} ${r.protocol} ${r.address || r.ip || ''}:${r.port}`;
+      if (par.currentRoundTripTime !== undefined) $('rtt').textContent = Math.round(par.currentRoundTripTime * 1000) + ' ms';
+    }
+    stats.forEach((s) => {
+      if (s.type === 'inbound-rtp' && s.kind === 'audio') {
+        const total = (s.packetsReceived || 0) + (s.packetsLost || 0);
+        $('perda').textContent = total ? ((100 * (s.packetsLost || 0)) / total).toFixed(2) + ' % (' + s.packetsLost + '/' + total + ')' : '-';
+        if (s.jitter !== undefined) $('jitter').textContent = Math.round(s.jitter * 1000) + ' ms';
+      }
+    });
+  }
+
+  async function iniciar() {
+    $('iniciar').disabled = true;
+    $('log').textContent = '';
+    try {
+      t0 = performance.now();
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+      log('microfone aberto');
+      pc = new RTCPeerConnection({ iceServers: [] });
+      stream.getTracks().forEach((t) => pc.addTrack(t, stream));
+      pc.ontrack = (ev) => { $('audio').srcObject = ev.streams[0] || new MediaStream([ev.track]); log('áudio de retorno chegou'); };
+      pc.onconnectionstatechange = () => {
+        $('estado').textContent = pc.connectionState;
+        log('estado: ' + pc.connectionState);
+        if (pc.connectionState === 'connected') {
+          $('tConectar').textContent = Math.round(performance.now() - t0) + ' ms';
+          lerStats();
+        }
+        if (pc.connectionState === 'failed') parar();
+      };
+      const oferta = await pc.createOffer();
+      await pc.setLocalDescription(oferta);
+      await esperarColeta(pc, 2000);
+      log('oferta pronta, enviando');
+      const url = 'eco' + ($('soTcp').checked ? '?rede=tcp' : '');
+      const resp = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'offer', sdp: pc.localDescription.sdp }),
+      });
+      if (!resp.ok) throw new Error('servidor respondeu ' + resp.status);
+      const resposta = await resp.json();
+      await pc.setRemoteDescription(resposta);
+      const cands = resposta.sdp.split('\n').filter((l) => l.startsWith('a=candidate')).map((l) => l.trim());
+      log('candidatos do servidor:\n  ' + cands.join('\n  '));
+      timer = setInterval(lerStats, 1000);
+      $('parar').disabled = false;
+    } catch (e) {
+      log('erro: ' + e.message);
+      parar();
+    }
+  }
+
+  function parar() {
+    clearInterval(timer);
+    timer = null;
+    if (pc) { pc.close(); pc = null; }
+    if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
+    $('estado').textContent = 'parado';
+    $('iniciar').disabled = false;
+    $('parar').disabled = true;
+  }
+
+  $('iniciar').onclick = iniciar;
+  $('parar').onclick = parar;
+})();
+</script>
+</body>
+</html>

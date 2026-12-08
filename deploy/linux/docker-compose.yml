@@ -1,0 +1,28 @@
+# /opt/whatsapp-gateway/docker-compose.yml na appsmre01 (10.4.4.34).
+#
+# VERSAO vem do arquivo .env ao lado deste (escrito pelo atualizar.sh): trocar a
+# versão e rodar `docker compose up -d` é o deploy; voltar a anterior é a volta.
+#
+# Regra de ouro: nunca rodar este container junto com o serviço NSSM do .32 --
+# os dois apontam para o mesmo banco e enviariam mensagens em dobro.
+services:
+  gateway:
+    image: whatsapp-gateway:${VERSAO:?defina VERSAO no .env}
+    container_name: whatsapp_gateway
+    restart: unless-stopped
+    env_file: gateway.env
+    environment:
+      TZ: America/Sao_Paulo
+      PORT: "8080"
+      MIDIA_DIR: /dados/midia
+    ports:
+      # Filtrada na DOCKER-USER (/usr/local/sbin/nimbus-docker-fw.sh): só .32 e .205.
+      - "8080:8080"
+    volumes:
+      - ./dados/midia:/dados/midia
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "10"

@@ -11,6 +11,9 @@ import (
 	"runtime/debug"
 	"syscall"
 	"time"
+	// Tabela de fusos dentro do binário: no container Linux o TZ=America/Sao_Paulo
+	// precisa resolver mesmo sem tzdata no sistema (no Windows o relógio já era UTC-3).
+	_ "time/tzdata"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
