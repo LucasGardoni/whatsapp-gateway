@@ -1,0 +1,137 @@
+package voz
+
+import (
+	"sync"
+	"sync/atomic"
+
+	"github.com/pion/webrtc/v4"
+)
+
+// perna é o estado em memória de uma perna. Só a goroutine da sala mexe
+// nos campos, exceto `destino`, que a goroutine de leitura do áudio lê.
+type perna struct {
+	id           int64
+	papel        string
+	participante string
+	status       string
+
+	pc    *webrtc.PeerConnection
+	saida *saidaAudio
+	// destino é a saída da outra perna enquanto o repasse está ligado.
+	destino atomic.Pointer[saidaAudio]
+
+	tExpira       Temporizador
+	tConectar     Temporizador
+	tDesconectada Temporizador
+}
+
+// sala é uma chamada viva. Todo evento (HTTP, prazo, estado do Pion) vira
+// uma função na fila da sala, executada em ordem por uma goroutine só: sem
+// trava no estado e sem corrida entre, por exemplo, o atendente conectar e
+// o toque vencer no mesmo instante.
+type sala struct {
+	id        int64
+	aplicacao int64
+
+	// só a goroutine da sala mexe nestes.
+	status    string
+	pernas    map[int64]*perna
+	tPrazo    Temporizador
+	encerrada bool
+
+	mu      sync.Mutex
+	fila    []func()
+	fechada bool
+	aviso   chan struct{}
+	fim     chan struct{}
+}
+
+func novaSala(id, aplicacao int64, status string) *sala {
+	return &sala{
+		id:        id,
+		aplicacao: aplicacao,
+		status:    status,
+		pernas:    make(map[int64]*perna),
+		aviso:     make(chan struct{}, 1),
+		fim:       make(chan struct{}),
+	}
+}
+
+// executar põe f na fila sem bloquear. Devolve false se a sala já fechou.
+func (sl *sala) executar(f func()) bool {
+	sl.mu.Lock()
+	if sl.fechada {
+		sl.mu.Unlock()
+		return false
+	}
+	sl.fila = append(sl.fila, f)
+	sl.mu.Unlock()
+	select {
+	case sl.aviso <- struct{}{}:
+	default:
+	}
+	return true
+}
+
+// executarEsperando roda f na goroutine da sala e espera. Devolve false se
+// a sala fechou antes de f rodar.
+func (sl *sala) executarEsperando(f func()) bool {
+	feito := make(chan struct{})
+	if !sl.executar(func() { f(); close(feito) }) {
+		return false
+	}
+	select {
+	case <-feito:
+		return true
+	case <-sl.fim:
+		select {
+		case <-feito:
+			return true
+		default:
+			return false
+		}
+	}
+}
+
+// rodar é a goroutine da sala; termina quando a chamada é finalizada.
+func (sl *sala) rodar() {
+	defer close(sl.fim)
+	for range sl.aviso {
+		for {
+			sl.mu.Lock()
+			itens := sl.fila
+			sl.fila = nil
+			if len(itens) == 0 || sl.encerrada {
+				if sl.encerrada {
+					sl.fechada = true
+					sl.fila = nil
+				}
+				sl.mu.Unlock()
+				break
+			}
+			sl.mu.Unlock()
+			for _, f := range itens {
+				if sl.encerrada {
+					break
+				}
+				f()
+			}
+		}
+		if sl.encerrada {
+			sl.mu.Lock()
+			sl.fechada = true
+			sl.fila = nil
+			sl.mu.Unlock()
+			return
+		}
+	}
+}
+
+func (sl *sala) pernaConectada(papel string) *perna {
+	for _, p := range sl.pernas {
+		if p.papel == papel && p.status == PernaConectada {
+			return p
+		}
+	}
+	return nil
+}

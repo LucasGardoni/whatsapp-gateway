@@ -51,7 +51,7 @@ func (q *Queries) BuscarAplicacaoPorCodigo(ctx context.Context, codigo string) (
 const buscarAplicacaoPorTokenHash = `-- name: BuscarAplicacaoPorTokenHash :one
 SELECT id, codigo, nome, ativo, token_hash,
        limite_requisicoes_por_minuto, limite_conteudo_cifrado_bytes,
-       pode_ler_metricas, pode_isentar_dlp
+       pode_ler_metricas, pode_isentar_dlp, pode_usar_voz
 FROM aplicacao
 WHERE token_hash = $1
   AND ativo
@@ -67,6 +67,7 @@ type BuscarAplicacaoPorTokenHashRow struct {
 	LimiteConteudoCifradoBytes *int32 `json:"limite_conteudo_cifrado_bytes"`
 	PodeLerMetricas            bool   `json:"pode_ler_metricas"`
 	PodeIsentarDlp             bool   `json:"pode_isentar_dlp"`
+	PodeUsarVoz                bool   `json:"pode_usar_voz"`
 }
 
 // Autenticacao de servico (fase 1 do barramento). Filtra por ativo aqui e
@@ -99,6 +100,7 @@ func (q *Queries) BuscarAplicacaoPorTokenHash(ctx context.Context, tokenHash str
 		&i.LimiteConteudoCifradoBytes,
 		&i.PodeLerMetricas,
 		&i.PodeIsentarDlp,
+		&i.PodeUsarVoz,
 	)
 	return i, err
 }

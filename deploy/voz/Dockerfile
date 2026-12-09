@@ -1,6 +1,6 @@
 # Imagem do servidor de voz para a appsmre01 (10.4.4.34).
 # O binário chega pronto (scripts/publicar-voz.ps1, GOOS=linux CGO_ENABLED=0).
-# Fase 1: o binário é o vozlab (eco). Na fase 2 passa a ser o cmd/voz, mesmo nome.
+# Desde a fase 2 o binário é o cmd/voz (antes, o vozlab da fase 1), mesmo nome.
 FROM alpine:3.22
 
 # ffmpeg entra na fase 3 (juntar as faixas da gravação); fica fora até lá.

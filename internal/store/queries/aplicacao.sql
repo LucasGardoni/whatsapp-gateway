@@ -18,7 +18,7 @@
 -- seria um SELECT por politica por requisicao.
 SELECT id, codigo, nome, ativo, token_hash,
        limite_requisicoes_por_minuto, limite_conteudo_cifrado_bytes,
-       pode_ler_metricas, pode_isentar_dlp
+       pode_ler_metricas, pode_isentar_dlp, pode_usar_voz
 FROM aplicacao
 WHERE token_hash = $1
   AND ativo;

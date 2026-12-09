@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Prova de rede da voz</title>
+<title>Teste do servidor de voz</title>
 <style>
   body { font-family: system-ui, sans-serif; max-width: 640px; margin: 24px auto; padding: 0 16px; color: #222; }
   button { font-size: 16px; padding: 10px 18px; margin: 4px 4px 4px 0; cursor: pointer; }
@@ -15,11 +15,13 @@
 </style>
 </head>
 <body>
-<h2>Prova de rede da voz (eco)</h2>
-<p>Fale no microfone: o áudio vai até o servidor e volta. Use fone para não fazer microfonia.</p>
+<h2>Teste do servidor de voz</h2>
+<p>Cole o token de uma perna (criada pela API <code>/v1/chamadas</code>) e entre. Cada aba é uma perna.
+Use fone para não fazer microfonia.</p>
+<label>Token da perna <input type="text" id="token" style="width:100%" autocomplete="off"></label>
 <label><input type="checkbox" id="soTcp"> Forçar reserva TCP (servidor não oferece UDP)</label>
-<button id="iniciar">Iniciar eco</button>
-<button id="parar" disabled>Parar</button>
+<button id="iniciar">Entrar</button>
+<button id="parar" disabled>Sair</button>
 <audio id="audio" autoplay></audio>
 <table>
   <tr><td>Estado</td><td id="estado">parado</td></tr>
@@ -27,8 +29,8 @@
   <tr><td>Par escolhido (local)</td><td id="parLocal">-</td></tr>
   <tr><td>Par escolhido (servidor)</td><td id="parRemoto">-</td></tr>
   <tr><td>Ida e volta (RTT)</td><td id="rtt">-</td></tr>
-  <tr><td>Perda no retorno</td><td id="perda">-</td></tr>
-  <tr><td>Jitter no retorno</td><td id="jitter">-</td></tr>
+  <tr><td>Perda na chegada</td><td id="perda">-</td></tr>
+  <tr><td>Jitter na chegada</td><td id="jitter">-</td></tr>
 </table>
 <h3>Log</h3>
 <div id="log"></div>
@@ -81,7 +83,7 @@
       log('microfone aberto');
       pc = new RTCPeerConnection({ iceServers: [] });
       stream.getTracks().forEach((t) => pc.addTrack(t, stream));
-      pc.ontrack = (ev) => { $('audio').srcObject = ev.streams[0] || new MediaStream([ev.track]); log('áudio de retorno chegou'); };
+      pc.ontrack = (ev) => { $('audio').srcObject = ev.streams[0] || new MediaStream([ev.track]); log('áudio da outra perna chegou'); };
       pc.onconnectionstatechange = () => {
         $('estado').textContent = pc.connectionState;
         log('estado: ' + pc.connectionState);
@@ -95,11 +97,10 @@
       await pc.setLocalDescription(oferta);
       await esperarColeta(pc, 2000);
       log('oferta pronta, enviando');
-      const url = 'eco' + ($('soTcp').checked ? '?rede=tcp' : '');
-      const resp = await fetch(url, {
+      const resp = await fetch('v1/voz/entrar', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: 'offer', sdp: pc.localDescription.sdp }),
+        body: JSON.stringify({ token: $('token').value.trim(), sdp: pc.localDescription.sdp, rede: $('soTcp').checked ? 'tcp' : '' }),
       });
       if (!resp.ok) throw new Error('servidor respondeu ' + resp.status);
       const resposta = await resp.json();
@@ -115,6 +116,10 @@
   }
 
   function parar() {
+    const token = $('token').value.trim();
+    if (pc && token) {
+      fetch('v1/voz/sair', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) });
+    }
     clearInterval(timer);
     timer = null;
     if (pc) { pc.close(); pc = null; }

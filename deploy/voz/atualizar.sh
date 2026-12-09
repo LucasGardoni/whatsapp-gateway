@@ -4,7 +4,9 @@
 #   sudo sh atualizar.sh <versao> <pasta_do_pacote>   instala a versão do pacote
 #   sudo sh atualizar.sh --voltar                       volta para a versão anterior
 #
-# Sem banco por enquanto (fase 1): não há migration nem trava LIBERADO.
+# Fase 2: o binário usa o banco do gateway (tabelas voz_*). A migration 00039 sobe com o
+# deploy do gateway, que vem antes; sem ela o voz não sobe e a versão anterior volta.
+# voz.env: VOZ_TOKEN_CHAVE é gerada aqui na primeira vez; DATABASE_URL vem do gateway.env.
 set -eu
 
 BASE="${VOZ_BASE:-/opt/voz}"
@@ -23,14 +25,35 @@ if [ ! -f voz.env ]; then
 # IP público anunciado ao celular/navegador (encaminhamento UDP 3478 e TCP 3479 -> 10.4.4.34).
 # Vazio: anuncia os IPs da própria máquina (só serve para teste dentro da rede).
 VOZ_IP_PUBLICO=
+# true: anuncia também os IPs locais junto do público (rede interna sem hairpin na borda).
+VOZ_ANUNCIAR_LOCAL=
 VOZ_PORTA_HTTP=8090
 VOZ_PORTA_UDP=3478
 VOZ_PORTA_TCP=3479
 ENV
 	log "criado $BASE/voz.env com valores padrão (VOZ_IP_PUBLICO vazio)"
 fi
-chmod 600 voz.env
 sed -i 's/\r$//' voz.env
+
+# Completa o voz.env de versões anteriores sem mexer no que já existe.
+garantir() { grep -q "^$1=" voz.env || { printf '%s=%s\n' "$1" "$2" >> voz.env; log "voz.env: incluída $1"; }; }
+garantir VOZ_TOQUE_SEGUNDOS 40
+garantir VOZ_CORS_ORIGENS ''
+garantir VOZ_ANUNCIAR_LOCAL ''
+if ! grep -q '^VOZ_TOKEN_CHAVE=.' voz.env; then
+	sed -i '/^VOZ_TOKEN_CHAVE=/d' voz.env
+	printf 'VOZ_TOKEN_CHAVE=%s\n' "$(head -c 48 /dev/urandom | base64 | tr -d '\n/+=')" >> voz.env
+	log "voz.env: gerada VOZ_TOKEN_CHAVE"
+fi
+if ! grep -q '^DATABASE_URL=.' voz.env; then
+	GW=/opt/whatsapp-gateway/gateway.env
+	URL=$(sed -n 's/^DATABASE_URL=//p' "$GW" 2>/dev/null | tr -d '\r' | head -n 1)
+	[ -n "$URL" ] || falha "DATABASE_URL vazio em voz.env e não encontrado em $GW; preencha e rode de novo (nada foi trocado)"
+	sed -i '/^DATABASE_URL=/d' voz.env
+	printf 'DATABASE_URL=%s\n' "$URL" >> voz.env
+	log "voz.env: DATABASE_URL copiado de $GW"
+fi
+chmod 600 voz.env
 PORTA=$(sed -n 's/^VOZ_PORTA_HTTP=//p' voz.env); PORTA=${PORTA:-8090}
 grep -q '^VOZ_IP_PUBLICO=.' voz.env || log "AVISO: VOZ_IP_PUBLICO vazio; de fora da rede não vai conectar"
 

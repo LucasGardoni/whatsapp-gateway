@@ -9,7 +9,8 @@
   4. envia por scp para /tmp/voz-<versao> no servidor;
   5. roda "sudo sh atualizar.sh" no servidor (pede a senha do SSH e do sudo).
 
-  Fase 1: o binário vem de ./cmd/vozlab (eco). Na fase 2, trocar -Comando para ./cmd/voz.
+  Desde a fase 2 o binário vem de ./cmd/voz (servidor de chamadas). Ele usa o banco do gateway: a migration
+  00039_voz.sql sobe com o deploy do gateway (publicar-linux.ps1), que precisa vir antes.
 
   O SSH da appsmre01 só aceita 10.4.4.205 e 10.4.4.32: rodar de uma dessas máquinas ou liberar a de origem no UFW.
 
@@ -21,7 +22,7 @@
 param(
     [string] $Servidor = '10.4.4.34',
     [string] $Usuario = 'lider',
-    [string] $Comando = './cmd/vozlab',
+    [string] $Comando = './cmd/voz',
     [switch] $PularTestes,
     [switch] $SoMontar,
     [switch] $SoEnviar
@@ -47,8 +48,8 @@ $pacote = Join-Path $Raiz "bin\releases-voz\$versao"
 Write-Host "Versão: $versao ($Comando)"
 
 if (-not $PularTestes) {
-    Executar 'go vet' { go vet $Comando }
-    Executar 'go test' { go test $Comando }
+    Executar 'go vet' { go vet $Comando ./internal/voz/... }
+    Executar 'go test' { go test ./internal/voz/... }
 }
 
 New-Item -ItemType Directory -Force $pacote | Out-Null

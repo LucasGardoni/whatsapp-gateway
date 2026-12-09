@@ -1,0 +1,108 @@
+// Package voz é o servidor de voz do app do motorista (cmd/voz): cria
+// chamadas, emite token por perna, recebe as pernas por WebRTC (Pion) e
+// repassa o áudio Opus entre elas. Plano: docs/crm/voz_app/PLANO_VOIP_APP.md
+// do portal.
+//
+// Participantes, destinos e referências são opacos: quem sabe o que é
+// motorista, atendente ou conversa é a aplicação que criou a chamada.
+package voz
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Config vem toda de variável de ambiente. Falta de segredo ou de banco
+// derruba a subida (fail closed).
+type Config struct {
+	PortaHTTP int
+	PortaUDP  int
+	PortaTCP  int
+	// IPPublico é anunciado como candidato host. Vazio = IPs locais.
+	IPPublico string
+	// AnunciarLocal mantém os IPs locais junto do público, para quem está
+	// na rede interna conectar sem hairpin no firewall de borda.
+	AnunciarLocal bool
+	TokenChave    string
+	Toque         time.Duration
+	GravacoesDir  string
+	FFmpeg        string
+	CORSOrigens   []string
+	DatabaseURL   string
+	// EntrarPorMinuto limita POST /v1/voz/entrar por IP.
+	EntrarPorMinuto int
+	// MaxAbertasPorParticipante limita chamadas abertas de um mesmo participante.
+	MaxAbertasPorParticipante int
+}
+
+// tamanhoMinimoChave evita chave HMAC curta demais para valer.
+const tamanhoMinimoChave = 32
+
+// LerConfig lê a configuração por uma função no formato de os.Getenv.
+func LerConfig(env func(string) string) (Config, error) {
+	c := Config{
+		IPPublico:    strings.TrimSpace(env("VOZ_IP_PUBLICO")),
+		TokenChave:   env("VOZ_TOKEN_CHAVE"),
+		GravacoesDir: env("VOZ_GRAVACOES_DIR"),
+		FFmpeg:       env("VOZ_FFMPEG"),
+		DatabaseURL:  env("DATABASE_URL"),
+	}
+	var err error
+	if c.PortaHTTP, err = inteiroEnv(env, "VOZ_PORTA_HTTP", 8090, 1, 65535); err != nil {
+		return c, err
+	}
+	if c.PortaUDP, err = inteiroEnv(env, "VOZ_PORTA_UDP", 3478, 1, 65535); err != nil {
+		return c, err
+	}
+	if c.PortaTCP, err = inteiroEnv(env, "VOZ_PORTA_TCP", 3479, 1, 65535); err != nil {
+		return c, err
+	}
+	toque, err := inteiroEnv(env, "VOZ_TOQUE_SEGUNDOS", 40, 5, 300)
+	if err != nil {
+		return c, err
+	}
+	c.Toque = time.Duration(toque) * time.Second
+	if c.EntrarPorMinuto, err = inteiroEnv(env, "VOZ_ENTRAR_POR_MINUTO", 5, 1, 1000); err != nil {
+		return c, err
+	}
+	if c.MaxAbertasPorParticipante, err = inteiroEnv(env, "VOZ_MAX_ABERTAS_PARTICIPANTE", 2, 1, 100); err != nil {
+		return c, err
+	}
+	if v := strings.TrimSpace(env("VOZ_ANUNCIAR_LOCAL")); v != "" {
+		if c.AnunciarLocal, err = strconv.ParseBool(v); err != nil {
+			return c, fmt.Errorf("VOZ_ANUNCIAR_LOCAL inválida: %q", v)
+		}
+	}
+	for _, o := range strings.Split(env("VOZ_CORS_ORIGENS"), ",") {
+		if o = strings.TrimSpace(o); o != "" {
+			c.CORSOrigens = append(c.CORSOrigens, o)
+		}
+	}
+
+	if c.IPPublico != "" && net.ParseIP(c.IPPublico) == nil {
+		return c, fmt.Errorf("VOZ_IP_PUBLICO inválido: %q", c.IPPublico)
+	}
+	if len(c.TokenChave) < tamanhoMinimoChave {
+		return c, fmt.Errorf("VOZ_TOKEN_CHAVE ausente ou com menos de %d caracteres", tamanhoMinimoChave)
+	}
+	if c.DatabaseURL == "" {
+		return c, errors.New("DATABASE_URL ausente")
+	}
+	return c, nil
+}
+
+func inteiroEnv(env func(string) string, nome string, padrao, min, max int) (int, error) {
+	v := strings.TrimSpace(env(nome))
+	if v == "" {
+		return padrao, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < min || n > max {
+		return 0, fmt.Errorf("%s inválida: %q (de %d a %d)", nome, v, min, max)
+	}
+	return n, nil
+}

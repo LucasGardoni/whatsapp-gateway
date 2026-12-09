@@ -48,6 +48,9 @@ type Aplicacao struct {
 	// PodeIsentarDLP deixa a aplicacao mandar dlp_isento_por numa mensagem
 	// de WhatsApp: o bloqueio do DLP vira aviso (migration 00027).
 	PodeIsentarDLP bool
+	// PodeUsarVoz deixa a aplicacao criar chamadas no servidor de voz
+	// (cmd/voz, migration 00039).
+	PodeUsarVoz bool
 }
 
 type chaveContextoAplicacao struct{}
@@ -185,6 +188,7 @@ func (a *AutenticadorAplicacao) Resolver(ctx context.Context, token string) (*Ap
 		LimiteConteudoCifradoBytes: linha.LimiteConteudoCifradoBytes,
 		PodeLerMetricas:            linha.PodeLerMetricas,
 		PodeIsentarDLP:             linha.PodeIsentarDlp,
+		PodeUsarVoz:                linha.PodeUsarVoz,
 	}
 	a.guardar(hash, entradaCache{app: app, achou: true})
 	return &app, nil

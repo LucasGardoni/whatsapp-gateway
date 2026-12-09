@@ -27,6 +27,7 @@ type Aplicacao struct {
 	LimiteConteudoCifradoBytes *int32           `json:"limite_conteudo_cifrado_bytes"`
 	PodeLerMetricas            bool             `json:"pode_ler_metricas"`
 	PodeIsentarDlp             bool             `json:"pode_isentar_dlp"`
+	PodeUsarVoz                bool             `json:"pode_usar_voz"`
 }
 
 type Caixa struct {
@@ -293,4 +294,35 @@ type Usuario struct {
 type UsuarioEquipe struct {
 	UsuarioID int64 `json:"usuario_id"`
 	EquipeID  int64 `json:"equipe_id"`
+}
+
+type VozChamada struct {
+	ID            int64            `json:"id"`
+	AplicacaoID   int64            `json:"aplicacao_id"`
+	Referencia    string           `json:"referencia"`
+	Sentido       string           `json:"sentido"`
+	Status        string           `json:"status"`
+	Motivo        *string          `json:"motivo"`
+	DestinosTocar []string         `json:"destinos_tocar"`
+	CriadaEm      pgtype.Timestamp `json:"criada_em"`
+	TocandoEm     pgtype.Timestamp `json:"tocando_em"`
+	AtendidaEm    pgtype.Timestamp `json:"atendida_em"`
+	EncerradaEm   pgtype.Timestamp `json:"encerrada_em"`
+	ExpiraEm      pgtype.Timestamp `json:"expira_em"`
+}
+
+type VozPerna struct {
+	ID            int64            `json:"id"`
+	ChamadaID     int64            `json:"chamada_id"`
+	Papel         string           `json:"papel"`
+	Participante  string           `json:"participante"`
+	TokenHash     string           `json:"token_hash"`
+	TokenExpiraEm pgtype.Timestamp `json:"token_expira_em"`
+	TokenUsadoEm  pgtype.Timestamp `json:"token_usado_em"`
+	Status        string           `json:"status"`
+	Motivo        *string          `json:"motivo"`
+	Candidato     *string          `json:"candidato"`
+	CriadaEm      pgtype.Timestamp `json:"criada_em"`
+	ConectadaEm   pgtype.Timestamp `json:"conectada_em"`
+	SaiuEm        pgtype.Timestamp `json:"saiu_em"`
 }
