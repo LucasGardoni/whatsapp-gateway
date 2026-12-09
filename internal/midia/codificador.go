@@ -114,7 +114,35 @@ func ResolverArmazenado(raiz, caminho string) (string, error) {
 			}
 		}
 	}
+	if legado, ok := resolverLegadoWindows(raiz, caminho); ok {
+		return legado, nil
+	}
 	return ResolverDentroDe(raiz, caminho)
+}
+
+// resolverLegadoWindows atende o midia_caminho gravado quando o gateway rodava
+// no Windows ("dados\midia\X.jpg" ou "F:\...\dados\midia\X.jpg"): no Linux a
+// barra invertida e parte do nome. midia_caminho entra no hash da auditoria e
+// nao pode ser regravado, por isso a traducao fica na leitura.
+func resolverLegadoWindows(raiz, caminho string) (string, bool) {
+	if !strings.Contains(caminho, `\`) {
+		return "", false
+	}
+	normal := strings.ReplaceAll(caminho, `\`, "/")
+	rel := normal
+	if i := strings.LastIndex(normal, "dados/midia/"); i >= 0 {
+		rel = normal[i+len("dados/midia/"):]
+	} else if i := strings.LastIndex(normal, "/"); i >= 0 {
+		rel = normal[i+1:]
+	}
+	dentro, err := ResolverDentroDe(raiz, filepath.FromSlash(rel))
+	if err != nil {
+		return "", false
+	}
+	if info, err := os.Stat(dentro); err != nil || info.IsDir() {
+		return "", false
+	}
+	return dentro, true
 }
 
 // CodificarBase64 le um arquivo de dentro de raiz (MIDIA_DIR) e devolve
