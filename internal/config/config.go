@@ -115,6 +115,12 @@ type Config struct {
 	// eventos de WhatsApp da caixa na chave "<app>:caixa:<CaixaCodigo>"
 	// (G8). Vazio mantem so o caminho do CRM.
 	EventosWhatsAppAplicacoes []string
+
+	// Freio anti-bloqueio do outbox (internal/outbox/freio.go). Negativo
+	// desliga; 0 usa o padrao do worker (180 min, 25/h, 20 s).
+	OutboxIdadeMaximaMinutos    int
+	OutboxFriosPorHora          int
+	OutboxIntervaloFrioSegundos int
 }
 
 // tamanhoMinimoChaveSSE em bytes -- 32 caracteres cobrem com folga os 256
@@ -156,6 +162,10 @@ func Load() (*Config, error) {
 		CaixaCodigo: getEnv("CAIXA_CODIGO", "rod_lider"),
 
 		EventosWhatsAppAplicacoes: getLista("EVENTOS_WHATSAPP_APLICACOES"),
+
+		OutboxIdadeMaximaMinutos:    getInt("OUTBOX_IDADE_MAXIMA_MINUTOS", 0),
+		OutboxFriosPorHora:          getInt("OUTBOX_FRIOS_POR_HORA", 0),
+		OutboxIntervaloFrioSegundos: getInt("OUTBOX_INTERVALO_FRIO_SEGUNDOS", 0),
 	}
 
 	if cfg.DatabaseURL == "" {

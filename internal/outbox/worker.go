@@ -31,6 +31,7 @@ type Fila interface {
 	MarcarMensagemEnviada(ctx context.Context, arg store.MarcarMensagemEnviadaParams) error
 	MarcarMensagemParaRetentativa(ctx context.Context, arg store.MarcarMensagemParaRetentativaParams) error
 	MarcarMensagemFalhaDefinitiva(ctx context.Context, arg store.MarcarMensagemFalhaDefinitivaParams) error
+	AdiarMensagem(ctx context.Context, arg store.AdiarMensagemParams) error
 	MarcarMensagemBloqueada(ctx context.Context, id int64) error
 	RegistrarOcorrenciaDLP(ctx context.Context, arg store.RegistrarOcorrenciaDLPParams) error
 	ResetarMensagensPresasEmEnvio(ctx context.Context) error
@@ -59,6 +60,16 @@ type Config struct {
 	// Observador recebe o desfecho de cada mensagem e o batimento de cada
 	// ciclo (painel de observabilidade). Nil desliga.
 	Observador Observador
+	// IdadeMaxima e a validade de uma mensagem na fila. Mais velha que isso
+	// vira falha em vez de sair: numero que volta de uma queda nao despeja
+	// de uma vez o que ficou represado (resposta de horas atras, fora de
+	// contexto, para dezenas de contatos -- o padrao que a Meta pune).
+	// Negativo desliga.
+	IdadeMaxima time.Duration
+	// FriosPorHora e IntervaloFrio sao o freio de contato frio (freio.go).
+	// Negativo desliga.
+	FriosPorHora  int
+	IntervaloFrio time.Duration
 }
 
 // Observador e o que o painel de observabilidade precisa do outbox.
@@ -86,6 +97,15 @@ func (c Config) comDefaults() Config {
 	if c.CacheStatus <= 0 {
 		c.CacheStatus = 15 * time.Second
 	}
+	if c.IdadeMaxima == 0 {
+		c.IdadeMaxima = 3 * time.Hour
+	}
+	if c.FriosPorHora == 0 {
+		c.FriosPorHora = 25
+	}
+	if c.IntervaloFrio == 0 {
+		c.IntervaloFrio = 20 * time.Second
+	}
 	return c
 }
 
@@ -104,10 +124,14 @@ type Worker struct {
 
 	mu           sync.Mutex
 	conectadaAte map[int64]time.Time
+
+	freio *freio
+	// agora e trocavel nos testes.
+	agora func() time.Time
 }
 
 func NovoWorker(fila Fila, caixas caixa.ComProvedores, motor *dlp.Motor, cfg Config) *Worker {
-	return &Worker{
+	w := &Worker{
 		fila:         fila,
 		caixas:       caixas,
 		dlp:          motor,
@@ -115,6 +139,11 @@ func NovoWorker(fila Fila, caixas caixa.ComProvedores, motor *dlp.Motor, cfg Con
 		acordar:      make(chan struct{}, 1),
 		conectadaAte: map[int64]time.Time{},
 	}
+	if w.cfg.FriosPorHora > 0 {
+		w.freio = novoFreio(w.cfg.FriosPorHora, max(w.cfg.IntervaloFrio, 0))
+	}
+	w.agora = time.Now
+	return w
 }
 
 // Acordar pede um ciclo agora. Nao bloqueia: se ja ha pedido pendente, o
@@ -255,6 +284,25 @@ func (w *Worker) processar(ctx context.Context, c caixa.Caixa, p provedor.Proved
 		slog.Error("outbox: mensagem sem destinatario valido, falha definitiva", "mensagem_id", m.ID, "erro", err)
 		w.marcarFalhaDefinitiva(ctx, c, m, err)
 		return "falha"
+	}
+
+	if w.cfg.IdadeMaxima > 0 && time.Duration(m.IdadeSegundos)*time.Second > w.cfg.IdadeMaxima {
+		slog.Warn("outbox: mensagem expirada na fila, nao sai", "caixa", c.Codigo, "mensagem_id", m.ID, "idade_min", m.IdadeSegundos/60)
+		w.marcarFalhaDefinitiva(ctx, c, m, fmt.Errorf("expirada: ficou %d min na fila (numero desconectado ou freio anti-bloqueio); nao foi enviada para nao chegar fora de contexto", m.IdadeSegundos/60))
+		return "expirada"
+	}
+
+	if espera, motivo := w.freio.avaliar(c, m, w.agora()); espera > 0 {
+		espera = max(espera, 5*time.Second)
+		slog.Info("outbox: envio adiado pelo freio anti-bloqueio", "caixa", c.Codigo, "mensagem_id", m.ID, "espera_s", int(espera.Seconds()))
+		if err := w.fila.AdiarMensagem(ctx, store.AdiarMensagemParams{
+			ID:             m.ID,
+			AtrasoSegundos: espera.Seconds(),
+			Motivo:         naoVazio(motivo),
+		}); err != nil {
+			slog.Error("outbox: falha ao adiar mensagem", "mensagem_id", m.ID, "erro", err)
+		}
+		return "adiada"
 	}
 
 	// legenda vale tanto pro corpo do texto quanto pro caption de uma midia

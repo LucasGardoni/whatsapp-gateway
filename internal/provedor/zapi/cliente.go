@@ -262,9 +262,12 @@ func (c *Cliente) EnviarMidia(ctx context.Context, msg provedor.MensagemMidia) (
 		return nil, fmt.Errorf("enviar midia: %w", &ErroEnvio{Tipo: ErroNaoRetentavel, Mensagem: err.Error()})
 	}
 
+	// delayMessage tambem na midia: sem ele uma sequencia de arquivos saia
+	// colada, o mesmo padrao de rajada que o texto ja evitava.
 	corpo := citando(map[string]any{
-		"phone": msg.Destinatario,
-		campo:   msg.ConteudoBase64,
+		"phone":        msg.Destinatario,
+		campo:          msg.ConteudoBase64,
+		"delayMessage": 3,
 	}, msg.RespondeA)
 	// figurinha nao tem legenda no WhatsApp
 	if msg.Legenda != "" && msg.Tipo != "figurinha" {

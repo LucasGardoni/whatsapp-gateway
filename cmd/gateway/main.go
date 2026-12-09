@@ -106,7 +106,14 @@ func run() error {
 	// da caixa (ver eventos.WhatsApp).
 	eventosWhatsApp := eventos.WhatsApp{Aplicacoes: cfg.EventosWhatsAppAplicacoes}
 
-	worker := outbox.NovoWorker(queries, caixas, motorDLP, outbox.Config{MidiaDir: cfg.MidiaDir, EventosWhatsApp: eventosWhatsApp, Observador: coletor})
+	worker := outbox.NovoWorker(queries, caixas, motorDLP, outbox.Config{
+		MidiaDir:        cfg.MidiaDir,
+		EventosWhatsApp: eventosWhatsApp,
+		Observador:      coletor,
+		IdadeMaxima:     time.Duration(cfg.OutboxIdadeMaximaMinutos) * time.Minute,
+		FriosPorHora:    cfg.OutboxFriosPorHora,
+		IntervaloFrio:   time.Duration(cfg.OutboxIntervaloFrioSegundos) * time.Second,
+	})
 
 	monitorSaude := saude.NovoMonitor(caixas, queries, saude.Config{Observador: coletor})
 

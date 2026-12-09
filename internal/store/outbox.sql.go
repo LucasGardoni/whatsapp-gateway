@@ -9,6 +9,27 @@ import (
 	"context"
 )
 
+const adiarMensagem = `-- name: AdiarMensagem :exec
+UPDATE mensagem
+SET status = 'pendente',
+    tentar_em = LOCALTIMESTAMP + make_interval(secs => $1::double precision),
+    ultimo_erro = $2
+WHERE id = $3
+`
+
+type AdiarMensagemParams struct {
+	AtrasoSegundos float64 `json:"atraso_segundos"`
+	Motivo         *string `json:"motivo"`
+	ID             int64   `json:"id"`
+}
+
+// freio anti-bloqueio: volta para a fila sem gastar tentativa. O motivo
+// fica em ultimo_erro para o supervisor entender a demora.
+func (q *Queries) AdiarMensagem(ctx context.Context, arg AdiarMensagemParams) error {
+	_, err := q.db.Exec(ctx, adiarMensagem, arg.AtrasoSegundos, arg.Motivo, arg.ID)
+	return err
+}
+
 const marcarMensagemEnviada = `-- name: MarcarMensagemEnviada :exec
 UPDATE mensagem
 SET status = 'enviada', provedor_msg_id = $2, zaap_id = $3
@@ -98,14 +119,19 @@ WITH selecionadas AS (
     SET status = 'enviando'
     FROM selecionadas s
     WHERE m.id = s.id
-    RETURNING m.id, m.conversa_id, m.tipo, m.texto, m.midia_caminho, m.tentativas, m.dlp_isento_por, m.automatica, m.responde_a_id, m.encaminhada_de_id, m.mencionados
+    RETURNING m.id, m.conversa_id, m.tipo, m.texto, m.midia_caminho, m.tentativas, m.dlp_isento_por, m.automatica, m.responde_a_id, m.encaminhada_de_id, m.mencionados, m.criado_em
 )
 SELECT a.id, a.conversa_id, a.tipo, a.texto, a.midia_caminho, a.tentativas, a.dlp_isento_por, a.automatica, a.mencionados, lead.chat_lid, lead.telefone_e164, lead.grupo_id, lead.id_externo, c.corretor_id,
        ref.provedor_msg_id AS responde_a_provedor_msg_id,
        enc.provedor_msg_id AS encaminhada_provedor_msg_id,
        enc_lead.grupo_id AS encaminhada_grupo_id,
        enc_lead.chat_lid AS encaminhada_chat_lid,
-       enc_lead.telefone_e164 AS encaminhada_telefone_e164
+       enc_lead.telefone_e164 AS encaminhada_telefone_e164,
+       c.lead_id,
+       EXTRACT(EPOCH FROM LOCALTIMESTAMP - a.criado_em)::bigint AS idade_segundos,
+       COALESCE((SELECT EXTRACT(EPOCH FROM LOCALTIMESTAMP - max(e.criado_em))::bigint
+                   FROM mensagem e
+                  WHERE e.conversa_id = a.conversa_id AND e.direcao = 'entrada'), -1)::bigint AS sem_entrada_segundos
 FROM atualizadas a
 JOIN conversa c ON c.id = a.conversa_id
 JOIN lead ON lead.id = c.lead_id
@@ -140,6 +166,9 @@ type SelecionarPendentesParaEnvioRow struct {
 	EncaminhadaGrupoID       *string  `json:"encaminhada_grupo_id"`
 	EncaminhadaChatLid       *string  `json:"encaminhada_chat_lid"`
 	EncaminhadaTelefoneE164  *string  `json:"encaminhada_telefone_e164"`
+	LeadID                   int64    `json:"lead_id"`
+	IdadeSegundos            int64    `json:"idade_segundos"`
+	SemEntradaSegundos       int64    `json:"sem_entrada_segundos"`
 }
 
 // outbox: a fila e a propria tabela mensagem filtrada por status (secao 7).
@@ -156,6 +185,10 @@ type SelecionarPendentesParaEnvioRow struct {
 // messageId dela e o chat onde ela esta, que a z-api pede no forward.
 // id_externo e o destino da caixa de aplicativo (migration 00037).
 // mencionados sao os numeros marcados com @ no grupo (migration 00038).
+// idade_segundos e sem_entrada_segundos alimentam o freio anti-bloqueio
+// (validade da fila e contato frio), contados no relogio do banco pelo
+// mesmo motivo do tentar_em (P1-08). sem_entrada_segundos -1 = o contato
+// nunca escreveu nessa conversa.
 func (q *Queries) SelecionarPendentesParaEnvio(ctx context.Context, arg SelecionarPendentesParaEnvioParams) ([]SelecionarPendentesParaEnvioRow, error) {
 	rows, err := q.db.Query(ctx, selecionarPendentesParaEnvio, arg.CaixaID, arg.Limite)
 	if err != nil {
@@ -185,6 +218,9 @@ func (q *Queries) SelecionarPendentesParaEnvio(ctx context.Context, arg Selecion
 			&i.EncaminhadaGrupoID,
 			&i.EncaminhadaChatLid,
 			&i.EncaminhadaTelefoneE164,
+			&i.LeadID,
+			&i.IdadeSegundos,
+			&i.SemEntradaSegundos,
 		); err != nil {
 			return nil, err
 		}
