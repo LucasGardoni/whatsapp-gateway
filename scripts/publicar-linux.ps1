@@ -28,6 +28,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# A saída do servidor vem em UTF-8; sem isto o PS 5.1 mostra "n├úo" no lugar de "não".
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
 $GooseVersao = 'v3.27.3'
 $Raiz = Resolve-Path (Join-Path $PSScriptRoot '..')
 Set-Location $Raiz

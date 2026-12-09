@@ -1,0 +1,24 @@
+# /opt/voz/docker-compose.yml na appsmre01 (10.4.4.34).
+#
+# Rede do host: o Pion precisa ver o pacote UDP com o endereço real de quem mandou
+# e anunciar uma porta fixa; o NAT do Docker atrapalharia as duas coisas.
+# Por isso quem filtra as portas é o UFW, não a DOCKER-USER:
+#   3478/udp e 3479/tcp: qualquer origem (voz)
+#   8090/tcp: só .32 (Apache, /voz/) e .205
+#
+# VERSAO vem do .env ao lado (escrito pelo atualizar.sh).
+services:
+  voz:
+    image: voz:${VERSAO:?defina VERSAO no .env}
+    container_name: voz
+    restart: unless-stopped
+    network_mode: host
+    env_file: voz.env
+    environment:
+      TZ: America/Sao_Paulo
+    stop_grace_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "10"
