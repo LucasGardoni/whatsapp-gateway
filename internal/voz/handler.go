@@ -55,6 +55,14 @@ func Rotas(s *Servico, auth *middleware.AutenticadorAplicacao, entrarPorMinuto i
 		r.Get("/{id}", s.httpEstado)
 		r.Post("/{id}/atendente", s.httpCriarAtendente)
 		r.Post("/{id}/encerrar", s.httpEncerrar)
+		r.Get("/{id}/gravacao", s.httpArquivoGravacao)
+	})
+
+	r.Route("/v1/gravacoes", func(r chi.Router) {
+		r.Use(auth.Middleware, exigirVoz)
+		r.Get("/", s.httpListarGravacoes)
+		r.Post("/{id}/reter", s.httpReterGravacao)
+		r.Post("/{id}/excluir", s.httpExcluirGravacao)
 	})
 
 	limite := middleware.NovoLimiteRequisicoes(entrarPorMinuto, time.Minute)
@@ -130,7 +138,8 @@ func responderErro(w http.ResponseWriter, err error) {
 		http.Error(w, "token inválido", http.StatusForbidden)
 	case errors.Is(err, ErroNaoEncontrada):
 		http.Error(w, "chamada não encontrada", http.StatusNotFound)
-	case errors.Is(err, ErroAtendenteOcupado), errors.Is(err, ErroChamadaFechada):
+	case errors.Is(err, ErroAtendenteOcupado), errors.Is(err, ErroChamadaFechada),
+		errors.Is(err, ErroGravacaoRetida), errors.Is(err, ErroGravacaoIndisponivel):
 		http.Error(w, err.Error(), http.StatusConflict)
 	case errors.Is(err, ErroLimiteParticipante):
 		http.Error(w, err.Error(), http.StatusTooManyRequests)

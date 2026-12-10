@@ -52,11 +52,24 @@ type Servico struct {
 	prazos     Prazos
 	maxAbertas int64
 
+	// opcionais (nil desliga): mensagens faladas e gravação.
+	mensagens Mensagens
+	gravacoes *Gravacoes
+
 	mu       sync.Mutex
 	salas    map[int64]*sala
 	fechando bool
 	wg       sync.WaitGroup
 }
+
+// ComMensagens liga as mensagens faladas. Chamar antes de servir.
+func (s *Servico) ComMensagens(m Mensagens) *Servico { s.mensagens = m; return s }
+
+// ComGravacoes liga a gravação. Chamar antes de servir.
+func (s *Servico) ComGravacoes(g *Gravacoes) *Servico { s.gravacoes = g; return s }
+
+// Gravacoes devolve o serviço de gravação (nil se desligado).
+func (s *Servico) Gravacoes() *Gravacoes { return s.gravacoes }
 
 // NovoServico monta o serviço. tokens nil é recusado (fail closed).
 func NovoServico(repo Repositorio, tokens *Tokens, midia *Midia, relogio Relogio, prazos Prazos, maxAbertas int) (*Servico, error) {
@@ -129,7 +142,7 @@ func (s *Servico) CriarChamada(ctx context.Context, aplicacaoID int64, p PedidoC
 		return PernaEmitida{}, err
 	}
 
-	sl := novaSala(ch.ID, aplicacaoID, ch.Status)
+	sl := novaSala(ch.ID, aplicacaoID, ch.Sentido, ch.Status)
 	s.registrarAguardando(sl, pn)
 
 	s.mu.Lock()
@@ -369,6 +382,10 @@ func (s *Servico) Fechar(ctx context.Context) {
 
 	for _, sl := range salas {
 		sl.executar(func() {
+			if sl.finalizando {
+				s.concluir(sl)
+				return
+			}
 			para := StatusFalhou
 			if !TransicaoValida(sl.status, para) {
 				para = StatusFinalDe(sl.status)
@@ -407,7 +424,7 @@ func (s *Servico) registrarAguardando(sl *sala, pn store.VozPerna) {
 }
 
 func (s *Servico) estadoPerna(sl *sala, p *perna, st webrtc.PeerConnectionState) {
-	if sl.encerrada || p.status == PernaSaiu {
+	if sl.encerrada || p.status == PernaSaiu || (sl.finalizando && st == webrtc.PeerConnectionStateConnected) {
 		return
 	}
 	switch st {
@@ -465,6 +482,14 @@ func (s *Servico) avaliar(sl *sala) {
 				}
 			})
 		})
+		// quem ligou ouve o aviso de gravação e "aguarde" em laço até atender.
+		if s.mensagens != nil {
+			chamando := s.mensagens[MsgChamandoAtendente]
+			if sl.sentido == SentidoSaida {
+				chamando = s.mensagens[MsgChamandoMotorista]
+			}
+			origem.tocador = tocar(origem.saida, []*mensagem{s.mensagens[MsgAvisoGravacao]}, chamando, nil)
+		}
 	}
 	atendente := sl.pernaConectada(PapelAtendente)
 	if sl.status == StatusTocando && atendente != nil {
@@ -473,10 +498,81 @@ func (s *Servico) avaliar(sl *sala) {
 		}
 		parar(sl.tPrazo)
 		sl.tPrazo = nil
-		origem.destino.Store(atendente.saida)
+		origem.tocador.Parar()
+		origem.tocador = nil
+		s.iniciarGravacao(sl, origem, atendente)
 		atendente.destino.Store(origem.saida)
+		if s.mensagens != nil && sl.sentido == SentidoSaida {
+			// no sentido saída quem atende é o motorista: ouve o aviso de
+			// gravação antes de ouvir a central (a central já o ouve).
+			atendente.tocador = tocar(atendente.saida, []*mensagem{s.mensagens[MsgAvisoGravacao]}, nil, func() {
+				sl.executar(func() {
+					if !sl.finalizando && sl.status == StatusEmAndamento &&
+						origem.status == PernaConectada && atendente.status == PernaConectada {
+						origem.destino.Store(atendente.saida)
+					}
+				})
+			})
+		} else {
+			origem.destino.Store(atendente.saida)
+		}
 		slog.Info("voz: chamada atendida", "chamada", sl.id, "atendente", atendente.id)
 	}
+}
+
+// iniciarGravacao abre uma faixa por perna. Falha não derruba a chamada:
+// fica no log (e a linha, se criada, vira pendente sem áudio).
+func (s *Servico) iniciarGravacao(sl *sala, origem, atendente *perna) {
+	if s.gravacoes == nil {
+		return
+	}
+	c, cancelar := ctxBanco()
+	defer cancelar()
+	id, gravs, err := s.gravacoes.Iniciar(c, sl.id, faixasPrevistas(sl.id, sl.sentido, origem.id, atendente.id))
+	sl.gravacaoID = id
+	if err != nil {
+		slog.Error("voz: iniciar gravação", "chamada", sl.id, "erro", err)
+		return
+	}
+	origem.gravador.Store(gravs[0])
+	atendente.gravador.Store(gravs[1])
+}
+
+// encerrarGravacao fecha as faixas e manda juntar.
+func (s *Servico) encerrarGravacao(sl *sala) {
+	if s.gravacoes == nil || sl.gravacaoID == 0 {
+		return
+	}
+	var faixas []faixaGravada
+	for _, p := range sl.pernas {
+		if g := p.gravador.Swap(nil); g != nil {
+			faixas = append(faixas, g.Fechar())
+		}
+	}
+	if len(faixas) > 0 {
+		s.gravacoes.Encerrar(sl.gravacaoID, faixas)
+	}
+	sl.gravacaoID = 0
+}
+
+// despedida é a mensagem que a origem ouve quando a chamada termina sem
+// conversa. nil: cai direto.
+func (s *Servico) despedida(sl *sala, para, motivo string) *mensagem {
+	if s.mensagens == nil {
+		return nil
+	}
+	saida := sl.sentido == SentidoSaida
+	switch {
+	case para == StatusNaoAtendida && saida:
+		return s.mensagens[MsgMotoristaNaoAtendeu]
+	case para == StatusNaoAtendida:
+		return s.mensagens[MsgSemAtendentes]
+	case para == StatusRecusada && saida:
+		return s.mensagens[MsgMotoristaRecusou]
+	case para == StatusFalhou && motivo == MotivoNinguemOnline:
+		return s.mensagens[MsgSemAtendentes]
+	}
+	return nil
 }
 
 // transicionar grava a mudança; falha de banco derruba a chamada.
@@ -502,6 +598,11 @@ func (s *Servico) sairPerna(sl *sala, p *perna, motivo string) {
 	if sl.encerrada {
 		return
 	}
+	if sl.finalizando {
+		// a origem saiu (ou caiu) no meio da despedida.
+		s.concluir(sl)
+		return
+	}
 	switch {
 	case sl.status == StatusEmAndamento:
 		s.finalizar(sl, StatusEncerrada, p.papel+"_"+motivo)
@@ -520,6 +621,8 @@ func (s *Servico) fecharPerna(sl *sala, p *perna, motivo string) {
 	parar(p.tExpira)
 	parar(p.tConectar)
 	parar(p.tDesconectada)
+	p.tocador.Parar()
+	p.tocador = nil
 	p.destino.Store(nil)
 	for _, outra := range sl.pernas {
 		if outra.destino.Load() == p.saida && p.saida != nil {
@@ -533,9 +636,11 @@ func (s *Servico) fecharPerna(sl *sala, p *perna, motivo string) {
 	slog.Info("voz: perna saiu", "chamada", sl.id, "perna", p.id, "papel", p.papel, "motivo", motivo)
 }
 
-// finalizar leva a chamada a um estado final, fecha as pernas e solta a sala.
+// finalizar leva a chamada a um estado final. Se houver despedida e a origem
+// estiver conectada, ela ouve a mensagem antes de a sala fechar; senão fecha
+// já.
 func (s *Servico) finalizar(sl *sala, para, motivo string) {
-	if sl.encerrada {
+	if sl.encerrada || sl.finalizando {
 		return
 	}
 	if TransicaoValida(sl.status, para) {
@@ -546,8 +651,41 @@ func (s *Servico) finalizar(sl *sala, para, motivo string) {
 		cancelar()
 	}
 	sl.status = para
+	parar(sl.tPrazo)
+	sl.tPrazo = nil
+	s.encerrarGravacao(sl)
+	slog.Info("voz: chamada finalizada", "chamada", sl.id, "status", para, "motivo", motivo)
+
+	if m := s.despedida(sl, para, motivo); m != nil {
+		if origem := sl.pernaConectada(PapelOrigem); origem != nil {
+			sl.finalizando = true
+			for _, p := range sl.pernas {
+				if p != origem && p.status != PernaSaiu {
+					s.fecharPerna(sl, p, MotivoChamadaEncerrada)
+				}
+			}
+			origem.tocador.Parar()
+			origem.tocador = tocar(origem.saida, []*mensagem{m}, nil, func() {
+				sl.executar(func() { s.concluir(sl) })
+			})
+			// garantia, caso o tocador não avise.
+			sl.tPrazo = s.relogio.Depois(m.duracao+5*time.Second, func() {
+				sl.executar(func() { s.concluir(sl) })
+			})
+			return
+		}
+	}
+	s.concluir(sl)
+}
+
+// concluir fecha o que restou e solta a sala.
+func (s *Servico) concluir(sl *sala) {
+	if sl.encerrada {
+		return
+	}
 	sl.encerrada = true
 	parar(sl.tPrazo)
+	s.encerrarGravacao(sl)
 	for _, p := range sl.pernas {
 		if p.status != PernaSaiu {
 			s.fecharPerna(sl, p, MotivoChamadaEncerrada)
@@ -556,7 +694,6 @@ func (s *Servico) finalizar(sl *sala, para, motivo string) {
 	s.mu.Lock()
 	delete(s.salas, sl.id)
 	s.mu.Unlock()
-	slog.Info("voz: chamada finalizada", "chamada", sl.id, "status", para, "motivo", motivo)
 }
 
 // ---- auxiliares ----
@@ -641,6 +778,9 @@ func repassar(p *perna, remota *webrtc.TrackRemote) {
 		pkt, _, err := remota.ReadRTP()
 		if err != nil {
 			return
+		}
+		if g := p.gravador.Load(); g != nil {
+			g.Escrever(pkt)
 		}
 		if d := p.destino.Load(); d != nil {
 			_ = d.Escrever(fonte, pkt)

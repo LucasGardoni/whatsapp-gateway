@@ -29,10 +29,18 @@ type Config struct {
 	AnunciarLocal bool
 	TokenChave    string
 	Toque         time.Duration
-	GravacoesDir  string
-	FFmpeg        string
-	CORSOrigens   []string
-	DatabaseURL   string
+	// GravacoesDir é obrigatório: toda chamada atendida é gravada.
+	GravacoesDir string
+	// FriaDir é a camada fria (NAS). Vazio: sem camada fria.
+	FriaDir string
+	FFmpeg  string
+	// Retenção padrão (sem política em voz_retencao), em dias.
+	RetencaoQuenteDias int
+	RetencaoTotalDias  int
+	// Mensagens liga as mensagens faladas (padrão: ligado).
+	Mensagens   bool
+	CORSOrigens []string
+	DatabaseURL string
 	// EntrarPorMinuto limita POST /v1/voz/entrar por IP.
 	EntrarPorMinuto int
 	// MaxAbertasPorParticipante limita chamadas abertas de um mesmo participante.
@@ -47,11 +55,30 @@ func LerConfig(env func(string) string) (Config, error) {
 	c := Config{
 		IPPublico:    strings.TrimSpace(env("VOZ_IP_PUBLICO")),
 		TokenChave:   env("VOZ_TOKEN_CHAVE"),
-		GravacoesDir: env("VOZ_GRAVACOES_DIR"),
-		FFmpeg:       env("VOZ_FFMPEG"),
+		GravacoesDir: strings.TrimSpace(env("VOZ_GRAVACOES_DIR")),
+		FriaDir:      strings.TrimSpace(env("VOZ_FRIA_DIR")),
+		FFmpeg:       strings.TrimSpace(env("VOZ_FFMPEG")),
 		DatabaseURL:  env("DATABASE_URL"),
+		Mensagens:    true,
+	}
+	if c.FFmpeg == "" {
+		c.FFmpeg = "ffmpeg"
 	}
 	var err error
+	if c.RetencaoQuenteDias, err = inteiroEnv(env, "VOZ_RETENCAO_QUENTE_DIAS", 90, 1, 3650); err != nil {
+		return c, err
+	}
+	if c.RetencaoTotalDias, err = inteiroEnv(env, "VOZ_RETENCAO_TOTAL_DIAS", 365, 1, 3650); err != nil {
+		return c, err
+	}
+	if c.RetencaoTotalDias < c.RetencaoQuenteDias {
+		return c, errors.New("VOZ_RETENCAO_TOTAL_DIAS menor que VOZ_RETENCAO_QUENTE_DIAS")
+	}
+	if v := strings.TrimSpace(env("VOZ_MENSAGENS")); v != "" {
+		if c.Mensagens, err = strconv.ParseBool(v); err != nil {
+			return c, fmt.Errorf("VOZ_MENSAGENS inválida: %q", v)
+		}
+	}
 	if c.PortaHTTP, err = inteiroEnv(env, "VOZ_PORTA_HTTP", 8090, 1, 65535); err != nil {
 		return c, err
 	}
@@ -91,6 +118,9 @@ func LerConfig(env func(string) string) (Config, error) {
 	}
 	if c.DatabaseURL == "" {
 		return c, errors.New("DATABASE_URL ausente")
+	}
+	if c.GravacoesDir == "" {
+		return c, errors.New("VOZ_GRAVACOES_DIR ausente")
 	}
 	return c, nil
 }

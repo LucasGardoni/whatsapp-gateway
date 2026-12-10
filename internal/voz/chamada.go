@@ -44,6 +44,9 @@ const (
 	MotivoSemAtendente     = "sem_atendente"
 	MotivoErro             = "erro"
 	MotivoDesligamento     = "desligamento"
+	// MotivoNinguemOnline vem da aplicação (ninguém da caixa disponível); a
+	// origem ouve a mensagem de sem atendentes antes de cair.
+	MotivoNinguemOnline = "ninguem_online"
 )
 
 // transicoes lista, para cada estado, os estados seguintes permitidos.

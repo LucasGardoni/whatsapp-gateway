@@ -19,6 +19,10 @@ type perna struct {
 	saida *saidaAudio
 	// destino é a saída da outra perna enquanto o repasse está ligado.
 	destino atomic.Pointer[saidaAudio]
+	// gravador recebe o áudio que chega da perna enquanto a chamada grava.
+	gravador atomic.Pointer[gravadorFaixa]
+	// tocador está mandando mensagem falada para a perna.
+	tocador *tocador
 
 	tExpira       Temporizador
 	tConectar     Temporizador
@@ -32,12 +36,17 @@ type perna struct {
 type sala struct {
 	id        int64
 	aplicacao int64
+	sentido   string
 
 	// só a goroutine da sala mexe nestes.
-	status    string
-	pernas    map[int64]*perna
-	tPrazo    Temporizador
-	encerrada bool
+	status string
+	pernas map[int64]*perna
+	tPrazo Temporizador
+	// finalizando: status final já gravado; a origem ouve a mensagem de
+	// despedida antes de a sala fechar.
+	finalizando bool
+	encerrada   bool
+	gravacaoID  int64
 
 	mu      sync.Mutex
 	fila    []func()
@@ -46,10 +55,11 @@ type sala struct {
 	fim     chan struct{}
 }
 
-func novaSala(id, aplicacao int64, status string) *sala {
+func novaSala(id, aplicacao int64, sentido, status string) *sala {
 	return &sala{
 		id:        id,
 		aplicacao: aplicacao,
+		sentido:   sentido,
 		status:    status,
 		pernas:    make(map[int64]*perna),
 		aviso:     make(chan struct{}, 1),

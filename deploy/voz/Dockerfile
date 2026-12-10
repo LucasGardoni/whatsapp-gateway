@@ -3,8 +3,8 @@
 # Desde a fase 2 o binário é o cmd/voz (antes, o vozlab da fase 1), mesmo nome.
 FROM alpine:3.22
 
-# ffmpeg entra na fase 3 (juntar as faixas da gravação); fica fora até lá.
-RUN apk add --no-cache ca-certificates tzdata \
+# ffmpeg junta as faixas da gravação em estéreo (fase 3).
+RUN apk add --no-cache ca-certificates tzdata ffmpeg \
  && adduser -D -H -u 10002 voz
 
 ENV TZ=America/Sao_Paulo \

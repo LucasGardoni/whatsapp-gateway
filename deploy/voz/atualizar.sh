@@ -4,6 +4,7 @@
 #   sudo sh atualizar.sh <versao> <pasta_do_pacote>   instala a versão do pacote
 #   sudo sh atualizar.sh --voltar                       volta para a versão anterior
 #
+# Fase 3: gravações em $BASE/gravacoes (montada em /gravacoes) e ffmpeg na imagem.
 # Fase 2: o binário usa o banco do gateway (tabelas voz_*). A migration 00039 sobe com o
 # deploy do gateway, que vem antes; sem ela o voz não sobe e a versão anterior volta.
 # voz.env: VOZ_TOKEN_CHAVE é gerada aqui na primeira vez; DATABASE_URL vem do gateway.env.
@@ -40,6 +41,8 @@ garantir() { grep -q "^$1=" voz.env || { printf '%s=%s\n' "$1" "$2" >> voz.env; 
 garantir VOZ_TOQUE_SEGUNDOS 40
 garantir VOZ_CORS_ORIGENS ''
 garantir VOZ_ANUNCIAR_LOCAL ''
+garantir VOZ_GRAVACOES_DIR /gravacoes
+garantir VOZ_FRIA_DIR ''
 if ! grep -q '^VOZ_TOKEN_CHAVE=.' voz.env; then
 	sed -i '/^VOZ_TOKEN_CHAVE=/d' voz.env
 	printf 'VOZ_TOKEN_CHAVE=%s\n' "$(head -c 48 /dev/urandom | base64 | tr -d '\n/+=')" >> voz.env
@@ -54,6 +57,10 @@ if ! grep -q '^DATABASE_URL=.' voz.env; then
 	log "voz.env: DATABASE_URL copiado de $GW"
 fi
 chmod 600 voz.env
+# pasta das gravações: só o usuário do container (uid 10002) lê e escreve.
+mkdir -p gravacoes
+chown 10002:10002 gravacoes
+chmod 700 gravacoes
 PORTA=$(sed -n 's/^VOZ_PORTA_HTTP=//p' voz.env); PORTA=${PORTA:-8090}
 grep -q '^VOZ_IP_PUBLICO=.' voz.env || log "AVISO: VOZ_IP_PUBLICO vazio; de fora da rede não vai conectar"
 

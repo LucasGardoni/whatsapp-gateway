@@ -59,9 +59,38 @@ func rodar() error {
 	if err != nil {
 		return err
 	}
+	if cfg.Mensagens {
+		ms, err := voz.CarregarMensagens()
+		if err != nil {
+			return err
+		}
+		servico.ComMensagens(ms)
+	}
+	gravacoes, err := voz.NovasGravacoes(voz.ConfigGravacao{
+		Dir: cfg.GravacoesDir, FriaDir: cfg.FriaDir, FFmpeg: cfg.FFmpeg,
+		QuenteDias: cfg.RetencaoQuenteDias, TotalDias: cfg.RetencaoTotalDias,
+	}, store.New(pool), nil)
+	if err != nil {
+		return err
+	}
+	if err := gravacoes.ConferirFFmpeg(ctx); err != nil {
+		// sem ffmpeg as gravações ficam pendentes até ele voltar.
+		slog.Error("voz: ffmpeg não roda; gravações vão ficar pendentes", "ffmpeg", cfg.FFmpeg, "erro", err)
+	}
+	servico.ComGravacoes(gravacoes)
 	if err := servico.FecharAbertasNaSubida(ctx); err != nil {
 		return fmt.Errorf("fechar chamadas da execução anterior: %w", err)
 	}
+	if err := gravacoes.Retomar(ctx); err != nil {
+		return fmt.Errorf("retomar gravações da execução anterior: %w", err)
+	}
+	ctxGravacoes, pararGravacoes := context.WithCancel(context.Background())
+	defer pararGravacoes()
+	feitoGravacoes := make(chan struct{})
+	go func() {
+		defer close(feitoGravacoes)
+		gravacoes.Rodar(ctxGravacoes)
+	}()
 
 	auth := middleware.NovoAutenticadorAplicacao(store.New(pool))
 	srv := &http.Server{
@@ -72,7 +101,9 @@ func rodar() error {
 	erroHTTP := make(chan error, 1)
 	go func() {
 		slog.Info("voz no ar", "http", cfg.PortaHTTP, "udp", cfg.PortaUDP, "tcp", cfg.PortaTCP,
-			"ip_publico", cfg.IPPublico, "anunciar_local", cfg.AnunciarLocal, "toque", cfg.Toque)
+			"ip_publico", cfg.IPPublico, "anunciar_local", cfg.AnunciarLocal, "toque", cfg.Toque,
+			"gravacoes", cfg.GravacoesDir, "fria", cfg.FriaDir, "mensagens", cfg.Mensagens,
+			"retencao_dias", fmt.Sprintf("%d/%d", cfg.RetencaoQuenteDias, cfg.RetencaoTotalDias))
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			erroHTTP <- err
 		}
@@ -92,5 +123,9 @@ func rodar() error {
 	defer cancelar()
 	_ = srv.Shutdown(desligar)
 	servico.Fechar(desligar)
+	// o que estiver juntando termina; o resto fica pendente para a subida.
+	gravacoes.Esperar(desligar)
+	pararGravacoes()
+	<-feitoGravacoes
 	return nil
 }

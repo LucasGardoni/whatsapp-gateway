@@ -311,6 +311,29 @@ type VozChamada struct {
 	ExpiraEm      pgtype.Timestamp `json:"expira_em"`
 }
 
+type VozGravacao struct {
+	ID              int64            `json:"id"`
+	ChamadaID       int64            `json:"chamada_id"`
+	Camada          string           `json:"camada"`
+	Caminho         *string          `json:"caminho"`
+	Bytes           *int64           `json:"bytes"`
+	DuracaoSegundos *float64         `json:"duracao_segundos"`
+	Sha256          *string          `json:"sha256"`
+	Faixas          []byte           `json:"faixas"`
+	Tentativas      int32            `json:"tentativas"`
+	UltimoErro      *string          `json:"ultimo_erro"`
+	CriadaEm        pgtype.Timestamp `json:"criada_em"`
+	ConcluidaEm     pgtype.Timestamp `json:"concluida_em"`
+	MoverEm         pgtype.Timestamp `json:"mover_em"`
+	ExpiraEm        pgtype.Timestamp `json:"expira_em"`
+	RetidaAte       pgtype.Timestamp `json:"retida_ate"`
+	RetidaPor       *string          `json:"retida_por"`
+	MotivoRetencao  *string          `json:"motivo_retencao"`
+	ExcluidaEm      pgtype.Timestamp `json:"excluida_em"`
+	ExcluidaPor     *string          `json:"excluida_por"`
+	MotivoExclusao  *string          `json:"motivo_exclusao"`
+}
+
 type VozPerna struct {
 	ID            int64            `json:"id"`
 	ChamadaID     int64            `json:"chamada_id"`
@@ -325,4 +348,13 @@ type VozPerna struct {
 	CriadaEm      pgtype.Timestamp `json:"criada_em"`
 	ConectadaEm   pgtype.Timestamp `json:"conectada_em"`
 	SaiuEm        pgtype.Timestamp `json:"saiu_em"`
+}
+
+type VozRetencao struct {
+	ID                int64            `json:"id"`
+	AplicacaoID       int64            `json:"aplicacao_id"`
+	ReferenciaPrefixo string           `json:"referencia_prefixo"`
+	DiasQuente        int32            `json:"dias_quente"`
+	DiasTotal         int32            `json:"dias_total"`
+	AtualizadaEm      pgtype.Timestamp `json:"atualizada_em"`
 }
