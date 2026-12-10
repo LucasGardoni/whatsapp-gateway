@@ -481,6 +481,12 @@ func (s *Servico) avaliar(sl *sala) {
 	if origem == nil {
 		return
 	}
+	if sl.status == StatusCriada && sl.sentido == SentidoEntrada && len(sl.destinos) == 0 {
+		// ligação de entrada sem ninguém para tocar: quem ligou ouve a
+		// mensagem de sem atendentes e cai, sem esperar o prazo do toque.
+		s.finalizar(sl, StatusFalhou, MotivoNinguemOnline)
+		return
+	}
 	if sl.status == StatusCriada {
 		toque := int32(s.prazos.Toque / time.Second)
 		if !s.transicionar(sl, StatusTocando, "", &toque) {
