@@ -43,6 +43,8 @@ type RetratoSaude struct {
 	SalasAbertas int                    `json:"salas_abertas"`
 	Janelas      map[string]JanelaSaude `json:"janelas"`
 	Gravacoes    *SaudeGravacoes        `json:"gravacoes"`
+	// PortaMidia: o que o porteiro aceitou e descartou desde a subida.
+	PortaMidia *RetratoPorteiro `json:"porta_midia"`
 }
 
 // SaudeGravacoes resume a fila e o disco das gravações.
@@ -80,6 +82,10 @@ func (s *Servico) Retrato(ctx context.Context) (RetratoSaude, error) {
 			return r, err
 		}
 		r.Janelas[nome] = j
+	}
+	if s.midia != nil {
+		pm := s.midia.RetratoPorteiro()
+		r.PortaMidia = &pm
 	}
 	if g := s.gravacoes; g != nil {
 		uso, err := g.repo.UsoGravacoesVoz(ctx)

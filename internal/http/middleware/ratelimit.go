@@ -101,6 +101,23 @@ func (l *LimiteRequisicoes) Middleware(next http.Handler) http.Handler {
 	})
 }
 
+// MiddlewarePor aplica o mesmo limite com a chave dada (para quem sabe
+// achar o IP real melhor que clientIP, como o servidor de voz).
+func (l *LimiteRequisicoes) MiddlewarePor(chave func(*http.Request) string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		if l.max <= 0 {
+			return next
+		}
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !l.janela.permitir(chave(r), l.max) {
+				responder429(w, l.janela.janela)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
 // clientIP prefere X-Forwarded-For (mandado pelo reverse proxy, secao 5) --
 // sem ele, todo cliente apareceria com o IP do proxy, e o limite valeria
 // pra todo mundo junto em vez de por cliente.

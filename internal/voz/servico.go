@@ -342,6 +342,14 @@ func (s *Servico) Entrar(ctx context.Context, token, oferta string, soTCP bool) 
 		sl.executar(func() { s.sairPerna(sl, p, MotivoErro) })
 		return "", err
 	}
+	s.midia.Autorizar(pc, resposta)
+	// a perna pode ter saído durante a coleta; sem isto a credencial só
+	// cairia pela validade.
+	sl.executar(func() {
+		if p.status == PernaSaiu {
+			s.midia.Revogar(pc)
+		}
+	})
 	return resposta, nil
 }
 
@@ -650,6 +658,7 @@ func (s *Servico) fecharPerna(sl *sala, p *perna, motivo string) {
 	}
 	if p.pc != nil {
 		s.gravarMetricas(p)
+		s.midia.Revogar(p.pc)
 		_ = p.pc.Close()
 	}
 	s.marcarSaiu(p.id, motivo)

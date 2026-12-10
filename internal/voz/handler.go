@@ -72,7 +72,7 @@ func Rotas(s *Servico, auth *middleware.AutenticadorAplicacao, entrarPorMinuto i
 	r.Route("/v1/voz", func(r chi.Router) {
 		r.Use(cors(corsOrigens))
 		r.Options("/*", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
-		r.With(limite.Middleware).Post("/entrar", s.httpEntrar)
+		r.With(limite.MiddlewarePor(ipCliente)).Post("/entrar", s.httpEntrar)
 		r.Post("/sair", s.httpSair)
 	})
 	return r

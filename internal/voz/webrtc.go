@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"sync"
+	"time"
 
 	"github.com/pion/ice/v4"
 	"github.com/pion/interceptor"
@@ -26,6 +27,13 @@ type Midia struct {
 	// capturado o leva até NovaConexao.
 	criando   sync.Mutex
 	capturado stats.Getter
+
+	// porteiro filtra as duas portas antes do Pion (porteiro.go); ufrags
+	// guarda o ufrag de cada conexão para revogar quando a perna sai.
+	porteiro *porteiro
+	ufragsMu sync.Mutex
+	ufrags   map[*webrtc.PeerConnection]string
+	fim      chan struct{}
 }
 
 // NovaMidia abre as portas e monta as APIs com ICE-lite, só Opus e o IP
@@ -40,11 +48,26 @@ func NovaMidia(portaUDP, portaTCP int, ipPublico string, anunciarLocal bool) (*M
 		_ = udpConn.Close()
 		return nil, fmt.Errorf("porta TCP %d: %w", portaTCP, err)
 	}
+	// buffer maior: numa rajada de lixo o pacote legítimo não se perde na
+	// fila do kernel antes de o porteiro descartar o resto.
+	_ = udpConn.SetReadBuffer(4 << 20)
 	logger := logging.NewDefaultLoggerFactory().NewLogger("voz")
+	p := novoPorteiro(limitesPadrao)
 	m := &Midia{
-		udpMux: webrtc.NewICEUDPMux(logger, udpConn),
-		tcpMux: webrtc.NewICETCPMux(logger, tcpLn, 8),
+		porteiro: p,
+		ufrags:   map[*webrtc.PeerConnection]string{},
+		fim:      make(chan struct{}),
+		udpMux:   webrtc.NewICEUDPMux(logger, &udpPorteiro{UDPConn: udpConn, p: p}),
+		tcpMux: ice.NewTCPMuxDefault(ice.TCPMuxParams{
+			Listener:       novoTCPPorteiro(tcpLn, p),
+			Logger:         logger,
+			ReadBufferSize: 8,
+			// o porteiro já exigiu o STUN; estes só cobrem o que vem depois.
+			FirstStunBindTimeout:         limitesPadrao.prazoPrimeiroTCP,
+			AliveDurationForConnFromStun: 30 * time.Second,
+		}),
 	}
+	go p.vigiar(m.fim, time.Minute, alertaDescartesPorMinuto)
 	if m.apiNorm, err = m.novaAPI(ipPublico, anunciarLocal, false); err != nil {
 		m.Fechar()
 		return nil, err
@@ -128,8 +151,47 @@ func (m *Midia) NovaConexao(soTCP bool) (*webrtc.PeerConnection, stats.Getter, e
 	return pc, m.capturado, err
 }
 
+// alertaDescartesPorMinuto: acima disso o log sobe para Warn.
+const alertaDescartesPorMinuto = 1000
+
+// Autorizar libera no porteiro as credenciais ICE da resposta SDP da
+// conexão. Chamar antes de devolver a resposta ao cliente.
+func (m *Midia) Autorizar(pc *webrtc.PeerConnection, resposta string) {
+	ufrag, senha := credenciaisDaSDP(resposta)
+	if ufrag == "" {
+		return
+	}
+	m.porteiro.liberar(ufrag, senha)
+	m.ufragsMu.Lock()
+	m.ufrags[pc] = ufrag
+	m.ufragsMu.Unlock()
+}
+
+// Revogar tira do porteiro as credenciais da conexão (perna saiu).
+func (m *Midia) Revogar(pc *webrtc.PeerConnection) {
+	m.ufragsMu.Lock()
+	ufrag, ok := m.ufrags[pc]
+	delete(m.ufrags, pc)
+	m.ufragsMu.Unlock()
+	if ok {
+		m.porteiro.revogar(ufrag)
+	}
+}
+
+// RetratoPorteiro são os contadores do porteiro para o painel de saúde.
+func (m *Midia) RetratoPorteiro() RetratoPorteiro {
+	return m.porteiro.retrato()
+}
+
 // Fechar libera as portas.
 func (m *Midia) Fechar() {
+	if m.fim != nil {
+		select {
+		case <-m.fim:
+		default:
+			close(m.fim)
+		}
+	}
 	if m.udpMux != nil {
 		_ = m.udpMux.Close()
 	}
