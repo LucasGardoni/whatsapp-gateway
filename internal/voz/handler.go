@@ -28,6 +28,7 @@ const limiteCorpo = 64 << 10
 //	/v1/chamadas...        aplicação (Bearer da tabela aplicacao + pode_usar_voz)
 //	/v1/voz/entrar|sair    cliente (token da perna), com limite por IP no entrar
 //	/health, /health/ready monitoramento
+//	/api/observabilidade   painel de saúde (aplicação com pode_ler_metricas)
 //	/                      página de teste (só funciona com um token válido)
 func Rotas(s *Servico, auth *middleware.AutenticadorAplicacao, entrarPorMinuto int, corsOrigens []string, pronto func(context.Context) error) http.Handler {
 	r := chi.NewRouter()
@@ -57,6 +58,8 @@ func Rotas(s *Servico, auth *middleware.AutenticadorAplicacao, entrarPorMinuto i
 		r.Post("/{id}/encerrar", s.httpEncerrar)
 		r.Get("/{id}/gravacao", s.httpArquivoGravacao)
 	})
+
+	r.With(auth.Middleware).Get("/api/observabilidade", s.httpRetrato)
 
 	r.Route("/v1/gravacoes", func(r chi.Router) {
 		r.Use(auth.Middleware, exigirVoz)
@@ -156,7 +159,9 @@ func (s *Servico) httpCriarChamada(w http.ResponseWriter, r *http.Request) {
 	if !lerJSON(w, r, &p) {
 		return
 	}
-	res, err := s.CriarChamada(r.Context(), aplicacaoID(r), p)
+	app, _ := middleware.AplicacaoDoContexto(r.Context())
+	p.Aplicacao = app.Codigo
+	res, err := s.CriarChamada(r.Context(), app.ID, p)
 	if err != nil {
 		responderErro(w, err)
 		return

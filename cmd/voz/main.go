@@ -78,6 +78,7 @@ func rodar() error {
 		slog.Error("voz: ffmpeg não roda; gravações vão ficar pendentes", "ffmpeg", cfg.FFmpeg, "erro", err)
 	}
 	servico.ComGravacoes(gravacoes)
+	servico.ComSaude(store.New(pool))
 	if err := servico.FecharAbertasNaSubida(ctx); err != nil {
 		return fmt.Errorf("fechar chamadas da execução anterior: %w", err)
 	}

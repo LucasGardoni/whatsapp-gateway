@@ -7,6 +7,8 @@ package store
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const buscarChamadaVoz = `-- name: BuscarChamadaVoz :one
@@ -34,7 +36,7 @@ func (q *Queries) BuscarChamadaVoz(ctx context.Context, id int64) (VozChamada, e
 }
 
 const buscarPernaVoz = `-- name: BuscarPernaVoz :one
-SELECT id, chamada_id, papel, participante, token_hash, token_expira_em, token_usado_em, status, motivo, candidato, criada_em, conectada_em, saiu_em FROM voz_perna WHERE id = $1
+SELECT id, chamada_id, papel, participante, token_hash, token_expira_em, token_usado_em, status, motivo, candidato, criada_em, conectada_em, saiu_em, pacotes_recebidos, pacotes_perdidos, perda_pct, jitter_ms, rtt_ms, bytes_recebidos, bytes_enviados FROM voz_perna WHERE id = $1
 `
 
 func (q *Queries) BuscarPernaVoz(ctx context.Context, id int64) (VozPerna, error) {
@@ -54,8 +56,49 @@ func (q *Queries) BuscarPernaVoz(ctx context.Context, id int64) (VozPerna, error
 		&i.CriadaEm,
 		&i.ConectadaEm,
 		&i.SaiuEm,
+		&i.PacotesRecebidos,
+		&i.PacotesPerdidos,
+		&i.PerdaPct,
+		&i.JitterMs,
+		&i.RttMs,
+		&i.BytesRecebidos,
+		&i.BytesEnviados,
 	)
 	return i, err
+}
+
+const chamadasPorStatusVoz = `-- name: ChamadasPorStatusVoz :many
+SELECT status, count(*)::bigint AS quantidade
+  FROM voz_chamada
+ WHERE criada_em > LOCALTIMESTAMP - make_interval(mins => $1::int)
+ GROUP BY status
+ ORDER BY status
+`
+
+type ChamadasPorStatusVozRow struct {
+	Status     string `json:"status"`
+	Quantidade int64  `json:"quantidade"`
+}
+
+// Painel de saude: chamadas criadas na janela, por status.
+func (q *Queries) ChamadasPorStatusVoz(ctx context.Context, minutos int32) ([]ChamadasPorStatusVozRow, error) {
+	rows, err := q.db.Query(ctx, chamadasPorStatusVoz, minutos)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ChamadasPorStatusVozRow
+	for rows.Next() {
+		var i ChamadasPorStatusVozRow
+		if err := rows.Scan(&i.Status, &i.Quantidade); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const consumirTokenPernaVoz = `-- name: ConsumirTokenPernaVoz :one
@@ -67,7 +110,7 @@ UPDATE voz_perna
    AND token_usado_em IS NULL
    AND token_expira_em > LOCALTIMESTAMP
    AND status = 'aguardando'
-RETURNING id, chamada_id, papel, participante, token_hash, token_expira_em, token_usado_em, status, motivo, candidato, criada_em, conectada_em, saiu_em
+RETURNING id, chamada_id, papel, participante, token_hash, token_expira_em, token_usado_em, status, motivo, candidato, criada_em, conectada_em, saiu_em, pacotes_recebidos, pacotes_perdidos, perda_pct, jitter_ms, rtt_ms, bytes_recebidos, bytes_enviados
 `
 
 type ConsumirTokenPernaVozParams struct {
@@ -93,6 +136,13 @@ func (q *Queries) ConsumirTokenPernaVoz(ctx context.Context, arg ConsumirTokenPe
 		&i.CriadaEm,
 		&i.ConectadaEm,
 		&i.SaiuEm,
+		&i.PacotesRecebidos,
+		&i.PacotesPerdidos,
+		&i.PerdaPct,
+		&i.JitterMs,
+		&i.RttMs,
+		&i.BytesRecebidos,
+		&i.BytesEnviados,
 	)
 	return i, err
 }
@@ -159,7 +209,7 @@ const criarPernaVoz = `-- name: CriarPernaVoz :one
 INSERT INTO voz_perna (id, chamada_id, papel, participante, token_hash, token_expira_em)
 VALUES ($1, $2, $3, $4, $5,
         LOCALTIMESTAMP + make_interval(secs => $6::int))
-RETURNING id, chamada_id, papel, participante, token_hash, token_expira_em, token_usado_em, status, motivo, candidato, criada_em, conectada_em, saiu_em
+RETURNING id, chamada_id, papel, participante, token_hash, token_expira_em, token_usado_em, status, motivo, candidato, criada_em, conectada_em, saiu_em, pacotes_recebidos, pacotes_perdidos, perda_pct, jitter_ms, rtt_ms, bytes_recebidos, bytes_enviados
 `
 
 type CriarPernaVozParams struct {
@@ -195,7 +245,38 @@ func (q *Queries) CriarPernaVoz(ctx context.Context, arg CriarPernaVozParams) (V
 		&i.CriadaEm,
 		&i.ConectadaEm,
 		&i.SaiuEm,
+		&i.PacotesRecebidos,
+		&i.PacotesPerdidos,
+		&i.PerdaPct,
+		&i.JitterMs,
+		&i.RttMs,
+		&i.BytesRecebidos,
+		&i.BytesEnviados,
 	)
+	return i, err
+}
+
+const duracaoMediaChamadasVoz = `-- name: DuracaoMediaChamadasVoz :one
+SELECT count(*)::bigint AS atendidas,
+       COALESCE(avg(EXTRACT(EPOCH FROM encerrada_em - atendida_em)), 0)::double precision AS duracao_media_s,
+       COALESCE(avg(EXTRACT(EPOCH FROM atendida_em - tocando_em)), 0)::double precision AS espera_media_s
+  FROM voz_chamada
+ WHERE criada_em > LOCALTIMESTAMP - make_interval(mins => $1::int)
+   AND atendida_em IS NOT NULL
+   AND encerrada_em IS NOT NULL
+`
+
+type DuracaoMediaChamadasVozRow struct {
+	Atendidas     int64   `json:"atendidas"`
+	DuracaoMediaS float64 `json:"duracao_media_s"`
+	EsperaMediaS  float64 `json:"espera_media_s"`
+}
+
+// Painel de saude: duracao das conversas encerradas na janela.
+func (q *Queries) DuracaoMediaChamadasVoz(ctx context.Context, minutos int32) (DuracaoMediaChamadasVozRow, error) {
+	row := q.db.QueryRow(ctx, duracaoMediaChamadasVoz, minutos)
+	var i DuracaoMediaChamadasVozRow
+	err := row.Scan(&i.Atendidas, &i.DuracaoMediaS, &i.EsperaMediaS)
 	return i, err
 }
 
@@ -229,8 +310,99 @@ func (q *Queries) FecharPernasAbertasVoz(ctx context.Context) error {
 	return err
 }
 
+const gravarMetricasPernaVoz = `-- name: GravarMetricasPernaVoz :exec
+UPDATE voz_perna
+   SET pacotes_recebidos = $1,
+       pacotes_perdidos  = $2,
+       perda_pct         = $3,
+       jitter_ms         = $4,
+       rtt_ms            = $5,
+       bytes_recebidos   = $6,
+       bytes_enviados    = $7
+ WHERE id = $8
+`
+
+type GravarMetricasPernaVozParams struct {
+	PacotesRecebidos *int64   `json:"pacotes_recebidos"`
+	PacotesPerdidos  *int64   `json:"pacotes_perdidos"`
+	PerdaPct         *float64 `json:"perda_pct"`
+	JitterMs         *float64 `json:"jitter_ms"`
+	RttMs            *float64 `json:"rtt_ms"`
+	BytesRecebidos   *int64   `json:"bytes_recebidos"`
+	BytesEnviados    *int64   `json:"bytes_enviados"`
+	ID               int64    `json:"id"`
+}
+
+func (q *Queries) GravarMetricasPernaVoz(ctx context.Context, arg GravarMetricasPernaVozParams) error {
+	_, err := q.db.Exec(ctx, gravarMetricasPernaVoz,
+		arg.PacotesRecebidos,
+		arg.PacotesPerdidos,
+		arg.PerdaPct,
+		arg.JitterMs,
+		arg.RttMs,
+		arg.BytesRecebidos,
+		arg.BytesEnviados,
+		arg.ID,
+	)
+	return err
+}
+
+const listarAbertasParaFecharVoz = `-- name: ListarAbertasParaFecharVoz :many
+SELECT c.id, c.referencia, c.sentido, c.destinos_tocar, c.criada_em, c.atendida_em,
+       a.codigo AS aplicacao_codigo,
+       COALESCE((SELECT array_agg(p.participante ORDER BY p.id) FROM voz_perna p WHERE p.chamada_id = c.id),
+                '{}')::text[] AS participantes
+  FROM voz_chamada c
+  JOIN aplicacao a ON a.id = c.aplicacao_id
+ WHERE c.status IN ('criada', 'tocando', 'em_andamento')
+ ORDER BY c.id
+   FOR UPDATE OF c
+`
+
+type ListarAbertasParaFecharVozRow struct {
+	ID              int64            `json:"id"`
+	Referencia      string           `json:"referencia"`
+	Sentido         string           `json:"sentido"`
+	DestinosTocar   []string         `json:"destinos_tocar"`
+	CriadaEm        pgtype.Timestamp `json:"criada_em"`
+	AtendidaEm      pgtype.Timestamp `json:"atendida_em"`
+	AplicacaoCodigo string           `json:"aplicacao_codigo"`
+	Participantes   []string         `json:"participantes"`
+}
+
+// Antes de FecharChamadasAbertasVoz: o que vai ser fechado, com o codigo da
+// aplicacao e os participantes, para avisar quem estava tocando ou falando.
+func (q *Queries) ListarAbertasParaFecharVoz(ctx context.Context) ([]ListarAbertasParaFecharVozRow, error) {
+	rows, err := q.db.Query(ctx, listarAbertasParaFecharVoz)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListarAbertasParaFecharVozRow
+	for rows.Next() {
+		var i ListarAbertasParaFecharVozRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Referencia,
+			&i.Sentido,
+			&i.DestinosTocar,
+			&i.CriadaEm,
+			&i.AtendidaEm,
+			&i.AplicacaoCodigo,
+			&i.Participantes,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listarPernasVoz = `-- name: ListarPernasVoz :many
-SELECT id, chamada_id, papel, participante, token_hash, token_expira_em, token_usado_em, status, motivo, candidato, criada_em, conectada_em, saiu_em FROM voz_perna WHERE chamada_id = $1 ORDER BY id
+SELECT id, chamada_id, papel, participante, token_hash, token_expira_em, token_usado_em, status, motivo, candidato, criada_em, conectada_em, saiu_em, pacotes_recebidos, pacotes_perdidos, perda_pct, jitter_ms, rtt_ms, bytes_recebidos, bytes_enviados FROM voz_perna WHERE chamada_id = $1 ORDER BY id
 `
 
 func (q *Queries) ListarPernasVoz(ctx context.Context, chamadaID int64) ([]VozPerna, error) {
@@ -256,6 +428,13 @@ func (q *Queries) ListarPernasVoz(ctx context.Context, chamadaID int64) ([]VozPe
 			&i.CriadaEm,
 			&i.ConectadaEm,
 			&i.SaiuEm,
+			&i.PacotesRecebidos,
+			&i.PacotesPerdidos,
+			&i.PerdaPct,
+			&i.JitterMs,
+			&i.RttMs,
+			&i.BytesRecebidos,
+			&i.BytesEnviados,
 		); err != nil {
 			return nil, err
 		}
@@ -287,7 +466,7 @@ const marcarPernaSaiuVoz = `-- name: MarcarPernaSaiuVoz :one
 UPDATE voz_perna
    SET status = 'saiu', motivo = $1, saiu_em = LOCALTIMESTAMP
  WHERE id = $2 AND status <> 'saiu'
-RETURNING id, chamada_id, papel, participante, token_hash, token_expira_em, token_usado_em, status, motivo, candidato, criada_em, conectada_em, saiu_em
+RETURNING id, chamada_id, papel, participante, token_hash, token_expira_em, token_usado_em, status, motivo, candidato, criada_em, conectada_em, saiu_em, pacotes_recebidos, pacotes_perdidos, perda_pct, jitter_ms, rtt_ms, bytes_recebidos, bytes_enviados
 `
 
 type MarcarPernaSaiuVozParams struct {
@@ -313,6 +492,13 @@ func (q *Queries) MarcarPernaSaiuVoz(ctx context.Context, arg MarcarPernaSaiuVoz
 		&i.CriadaEm,
 		&i.ConectadaEm,
 		&i.SaiuEm,
+		&i.PacotesRecebidos,
+		&i.PacotesPerdidos,
+		&i.PerdaPct,
+		&i.JitterMs,
+		&i.RttMs,
+		&i.BytesRecebidos,
+		&i.BytesEnviados,
 	)
 	return i, err
 }
@@ -329,6 +515,48 @@ func (q *Queries) ProximoIDPernaVoz(ctx context.Context) (int64, error) {
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const qualidadePernasVoz = `-- name: QualidadePernasVoz :one
+SELECT count(*)::bigint                                              AS pernas,
+       COALESCE(avg(perda_pct), 0)::double precision                AS perda_pct_media,
+       COALESCE(max(perda_pct), 0)::double precision                AS perda_pct_maxima,
+       COALESCE(avg(jitter_ms), 0)::double precision                AS jitter_ms_medio,
+       COALESCE(avg(rtt_ms) FILTER (WHERE rtt_ms > 0), 0)::double precision AS rtt_ms_medio,
+       count(*) FILTER (WHERE perda_pct >= 5)::bigint                AS pernas_perda_alta,
+       count(*) FILTER (WHERE candidato LIKE 'tcp%')::bigint         AS pernas_tcp,
+       count(*) FILTER (WHERE candidato LIKE 'udp%')::bigint         AS pernas_udp
+  FROM voz_perna
+ WHERE saiu_em > LOCALTIMESTAMP - make_interval(mins => $1::int)
+   AND pacotes_recebidos IS NOT NULL
+`
+
+type QualidadePernasVozRow struct {
+	Pernas          int64   `json:"pernas"`
+	PerdaPctMedia   float64 `json:"perda_pct_media"`
+	PerdaPctMaxima  float64 `json:"perda_pct_maxima"`
+	JitterMsMedio   float64 `json:"jitter_ms_medio"`
+	RttMsMedio      float64 `json:"rtt_ms_medio"`
+	PernasPerdaAlta int64   `json:"pernas_perda_alta"`
+	PernasTcp       int64   `json:"pernas_tcp"`
+	PernasUdp       int64   `json:"pernas_udp"`
+}
+
+// Painel de saude: medias das pernas que trocaram audio e sairam na janela.
+func (q *Queries) QualidadePernasVoz(ctx context.Context, minutos int32) (QualidadePernasVozRow, error) {
+	row := q.db.QueryRow(ctx, qualidadePernasVoz, minutos)
+	var i QualidadePernasVozRow
+	err := row.Scan(
+		&i.Pernas,
+		&i.PerdaPctMedia,
+		&i.PerdaPctMaxima,
+		&i.JitterMsMedio,
+		&i.RttMsMedio,
+		&i.PernasPerdaAlta,
+		&i.PernasTcp,
+		&i.PernasUdp,
+	)
+	return i, err
 }
 
 const transicionarChamadaVoz = `-- name: TransicionarChamadaVoz :one

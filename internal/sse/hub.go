@@ -15,6 +15,7 @@
 package sse
 
 import (
+	"encoding/json"
 	"sort"
 	"strings"
 	"sync"
@@ -44,6 +45,9 @@ type Evento struct {
 	// Caixa e o codigo da caixa de WhatsApp do evento (G7). Vem em todo
 	// evento de WhatsApp; o canal interno nao tem caixa.
 	Caixa string `json:"caixa,omitempty"`
+	// Dados e o detalhe do evento que nao e de mensagem (voz_*, do servidor
+	// de voz). O gateway so repassa: quem grava monta, quem recebe interpreta.
+	Dados json.RawMessage `json:"dados,omitempty"`
 }
 
 const (

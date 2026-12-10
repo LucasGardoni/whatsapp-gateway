@@ -55,6 +55,9 @@ type Servico struct {
 	// opcionais (nil desliga): mensagens faladas e gravação.
 	mensagens Mensagens
 	gravacoes *Gravacoes
+	// painel de saúde (nil desliga /api/observabilidade).
+	saude      ConsultaSaude
+	iniciadoEm time.Time
 
 	mu       sync.Mutex
 	salas    map[int64]*sala
@@ -97,6 +100,9 @@ type PedidoChamada struct {
 	Sentido       string   `json:"sentido"`
 	Participante  string   `json:"participante"`
 	DestinosTocar []string `json:"destinos_tocar"`
+	// Aplicacao é o código da aplicação autenticada (prefixo das chaves
+	// dos avisos); vem do contexto, nunca do corpo.
+	Aplicacao string `json:"-"`
 }
 
 // PernaEmitida é o que volta para a aplicação ao criar uma perna.
@@ -142,7 +148,7 @@ func (s *Servico) CriarChamada(ctx context.Context, aplicacaoID int64, p PedidoC
 		return PernaEmitida{}, err
 	}
 
-	sl := novaSala(ch.ID, aplicacaoID, ch.Sentido, ch.Status)
+	sl := novaSala(ch.ID, aplicacaoID, p.Aplicacao, ch.Sentido, ch.Status, ch.DestinosTocar)
 	s.registrarAguardando(sl, pn)
 
 	s.mu.Lock()
@@ -151,7 +157,7 @@ func (s *Servico) CriarChamada(ctx context.Context, aplicacaoID int64, p PedidoC
 		ctx2, cancelar := ctxBanco()
 		defer cancelar()
 		_, _ = s.repo.MarcarPernaSaiu(ctx2, pn.ID, MotivoDesligamento)
-		_, _ = s.repo.Transicionar(ctx2, ch.ID, ch.Status, StatusFalhou, MotivoDesligamento, nil)
+		_, _ = s.repo.Transicionar(ctx2, ch.ID, ch.Status, StatusFalhou, MotivoDesligamento, nil, nil)
 		return PernaEmitida{}, ErroDesligando
 	}
 	s.salas[ch.ID] = sl
@@ -275,15 +281,19 @@ func (s *Servico) Entrar(ctx context.Context, token, oferta string, soTCP bool) 
 		return "", ErroChamadaFechada
 	}
 
-	pc, err := s.midia.NovaConexao(soTCP)
+	pc, estat, err := s.midia.NovaConexao(soTCP)
 	if err != nil {
 		sl.executar(func() { s.sairPerna(sl, sl.pernas[pn.ID], MotivoErro) })
 		return "", err
 	}
 	saida, err := novaSaidaAudio(fmt.Sprintf("voz-%d", pn.ID))
+	var ssrcSaida uint32
 	if err == nil {
 		var sender *webrtc.RTPSender
 		if sender, err = pc.AddTrack(saida.faixa); err == nil {
+			if enc := sender.GetParameters().Encodings; len(enc) > 0 {
+				ssrcSaida = uint32(enc[0].SSRC)
+			}
 			go descartarRTCP(sender)
 		}
 	}
@@ -304,6 +314,8 @@ func (s *Servico) Entrar(ctx context.Context, token, oferta string, soTCP bool) 
 		p.status = PernaConectando
 		p.pc = pc
 		p.saida = saida
+		p.estat = estat
+		p.ssrcSaida = ssrcSaida
 		p.tConectar = s.relogio.Depois(s.prazos.Conectar, func() {
 			sl.executar(func() {
 				if p.status == PernaConectando {
@@ -496,6 +508,7 @@ func (s *Servico) avaliar(sl *sala) {
 		if !s.transicionar(sl, StatusEmAndamento, "", nil) {
 			return
 		}
+		sl.atendente = atendente.participante
 		parar(sl.tPrazo)
 		sl.tPrazo = nil
 		origem.tocador.Parar()
@@ -579,7 +592,7 @@ func (s *Servico) despedida(sl *sala, para, motivo string) *mensagem {
 func (s *Servico) transicionar(sl *sala, para, motivo string, expira *int32) bool {
 	c, cancelar := ctxBanco()
 	defer cancelar()
-	if _, err := s.repo.Transicionar(c, sl.id, sl.status, para, motivo, expira); err != nil {
+	if _, err := s.repo.Transicionar(c, sl.id, sl.status, para, motivo, expira, avisosTransicao(sl.contextoAviso(), para)); err != nil {
 		slog.Error("voz: transição", "chamada", sl.id, "de", sl.status, "para", para, "erro", err)
 		s.finalizar(sl, StatusFalhou, MotivoErro)
 		return false
@@ -630,6 +643,7 @@ func (s *Servico) fecharPerna(sl *sala, p *perna, motivo string) {
 		}
 	}
 	if p.pc != nil {
+		s.gravarMetricas(p)
 		_ = p.pc.Close()
 	}
 	s.marcarSaiu(p.id, motivo)
@@ -645,7 +659,7 @@ func (s *Servico) finalizar(sl *sala, para, motivo string) {
 	}
 	if TransicaoValida(sl.status, para) {
 		c, cancelar := ctxBanco()
-		if _, err := s.repo.Transicionar(c, sl.id, sl.status, para, motivo, nil); err != nil {
+		if _, err := s.repo.Transicionar(c, sl.id, sl.status, para, motivo, nil, avisosTransicao(sl.contextoAviso(), para)); err != nil {
 			slog.Error("voz: finalizar", "chamada", sl.id, "para", para, "erro", err)
 		}
 		cancelar()
@@ -742,6 +756,20 @@ func (s *Servico) emitir(ctx context.Context) (id int64, token, hash string, err
 	return id, token, hash, err
 }
 
+// gravarMetricas lê a qualidade antes de fechar a conexão. Falha só vai
+// para o log: métrica não derruba nada.
+func (s *Servico) gravarMetricas(p *perna) {
+	m, ok := metricasDe(p.pc, p.estat, p.ssrcEntrada.Load(), p.ssrcSaida)
+	if !ok {
+		return
+	}
+	c, cancelar := ctxBanco()
+	defer cancelar()
+	if err := s.repo.GravarMetricas(c, p.id, m); err != nil {
+		slog.Error("voz: gravar métricas da perna", "perna", p.id, "erro", err)
+	}
+}
+
 func (s *Servico) marcarSaiu(pernaID int64, motivo string) {
 	c, cancelar := ctxBanco()
 	defer cancelar()
@@ -774,6 +802,7 @@ func negociar(pc *webrtc.PeerConnection, oferta string, prazoColeta time.Duratio
 // repasse está ligado. Termina quando a PeerConnection fecha.
 func repassar(p *perna, remota *webrtc.TrackRemote) {
 	fonte := uint64(p.id)<<32 | uint64(remota.SSRC())
+	p.ssrcEntrada.Store(uint32(remota.SSRC()))
 	for {
 		pkt, _, err := remota.ReadRTP()
 		if err != nil {

@@ -3,8 +3,11 @@ package voz
 import (
 	"fmt"
 	"net"
+	"sync"
 
 	"github.com/pion/ice/v4"
+	"github.com/pion/interceptor"
+	"github.com/pion/interceptor/pkg/stats"
 	"github.com/pion/logging"
 	"github.com/pion/webrtc/v4"
 )
@@ -17,6 +20,12 @@ type Midia struct {
 	tcpMux   ice.TCPMux
 	apiNorm  *webrtc.API
 	apiSoTCP *webrtc.API
+
+	// criando serializa NewPeerConnection: o interceptor de estatísticas
+	// entrega o Getter da conexão nova por callback, dentro da criação, e
+	// capturado o leva até NovaConexao.
+	criando   sync.Mutex
+	capturado stats.Getter
 }
 
 // NovaMidia abre as portas e monta as APIs com ICE-lite, só Opus e o IP
@@ -76,7 +85,25 @@ func (m *Midia) novaAPI(ipPublico string, anunciarLocal, soTCP bool) (*webrtc.AP
 	if err := me.RegisterCodec(codecOpus, webrtc.RTPCodecTypeAudio); err != nil {
 		return nil, err
 	}
-	return webrtc.NewAPI(webrtc.WithSettingEngine(se), webrtc.WithMediaEngine(me)), nil
+	// relatórios RTCP (o cliente devolve o RR que dá o RTT) e estatísticas
+	// por fluxo, lidas no fim da perna para a métrica (fase 4). Sem NACK nem
+	// TWCC: o Opus não foi negociado com eles.
+	ir := &interceptor.Registry{}
+	// Interceptor próprio, e não webrtc.ConfigureStatsInterceptor: o
+	// GetStats do Pion só traz o que a conexão recebe; envio e RTT (pelo RR
+	// do cliente) só saem do Getter.
+	fabrica, err := stats.NewInterceptor()
+	if err != nil {
+		return nil, err
+	}
+	fabrica.OnNewPeerConnection(func(_ string, g stats.Getter) { m.capturado = g })
+	ir.Add(fabrica)
+	// depois do de estatísticas: o primeiro registrado fica mais perto da
+	// rede, então o SR gerado aqui passa por ele (o RTT casa o RR com o SR).
+	if err := webrtc.ConfigureRTCPReports(ir); err != nil {
+		return nil, err
+	}
+	return webrtc.NewAPI(webrtc.WithSettingEngine(se), webrtc.WithMediaEngine(me), webrtc.WithInterceptorRegistry(ir)), nil
 }
 
 var codecOpus = webrtc.RTPCodecParameters{
@@ -87,13 +114,18 @@ var codecOpus = webrtc.RTPCodecParameters{
 	PayloadType: 111,
 }
 
-// NovaConexao cria a PeerConnection de uma perna.
-func (m *Midia) NovaConexao(soTCP bool) (*webrtc.PeerConnection, error) {
+// NovaConexao cria a PeerConnection de uma perna e devolve o leitor das
+// estatísticas dela (nil se o interceptor não entregou).
+func (m *Midia) NovaConexao(soTCP bool) (*webrtc.PeerConnection, stats.Getter, error) {
 	api := m.apiNorm
 	if soTCP {
 		api = m.apiSoTCP
 	}
-	return api.NewPeerConnection(webrtc.Configuration{})
+	m.criando.Lock()
+	defer m.criando.Unlock()
+	m.capturado = nil
+	pc, err := api.NewPeerConnection(webrtc.Configuration{})
+	return pc, m.capturado, err
 }
 
 // Fechar libera as portas.

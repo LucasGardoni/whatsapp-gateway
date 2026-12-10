@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/LucasGardoni/whatsapp-gateway/internal/eventos"
 	"github.com/LucasGardoni/whatsapp-gateway/internal/store"
 )
 
@@ -60,10 +61,14 @@ type Repositorio interface {
 	// MarcarPernaSaiu devolve false se a perna já tinha saído.
 	MarcarPernaSaiu(ctx context.Context, pernaID int64, motivo string) (bool, error)
 	// Transicionar devolve ErroCorrida se a chamada não estava em `de`.
-	// expiraSegundos nulo limpa o prazo.
-	Transicionar(ctx context.Context, id int64, de, para, motivo string, expiraSegundos *int32) (store.VozChamada, error)
+	// expiraSegundos nulo limpa o prazo. Os avisos de `avisar` são gravados
+	// no barramento na mesma transação.
+	Transicionar(ctx context.Context, id int64, de, para, motivo string, expiraSegundos *int32, avisar Avisador) (store.VozChamada, error)
+	// GravarMetricas guarda a qualidade da perna lida ao encerrar.
+	GravarMetricas(ctx context.Context, pernaID int64, m Metricas) error
 	ContarAbertasParticipante(ctx context.Context, participante string) (int64, error)
-	// FecharAbertas encerra no banco tudo que ficou aberto (subida e parada).
+	// FecharAbertas encerra no banco tudo que ficou aberto (subida) e avisa
+	// quem tocava ou falava.
 	FecharAbertas(ctx context.Context) (int64, error)
 }
 
@@ -168,18 +173,54 @@ func (r *RepositorioPG) MarcarPernaSaiu(ctx context.Context, pernaID int64, moti
 	return err == nil, err
 }
 
-func (r *RepositorioPG) Transicionar(ctx context.Context, id int64, de, para, motivo string, expiraSegundos *int32) (store.VozChamada, error) {
+func (r *RepositorioPG) Transicionar(ctx context.Context, id int64, de, para, motivo string, expiraSegundos *int32, avisar Avisador) (store.VozChamada, error) {
 	var m *string
 	if motivo != "" {
 		m = &motivo
 	}
-	c, err := r.q.TransicionarChamadaVoz(ctx, store.TransicionarChamadaVozParams{
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return store.VozChamada{}, err
+	}
+	defer tx.Rollback(ctx)
+	q := r.q.WithTx(tx)
+	c, err := q.TransicionarChamadaVoz(ctx, store.TransicionarChamadaVozParams{
 		ID: id, De: de, Para: para, Motivo: m, ExpiraSegundos: expiraSegundos,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, ErroCorrida
 	}
-	return c, err
+	if err != nil {
+		return c, err
+	}
+	if avisar != nil {
+		if err := registrarAvisos(ctx, q, avisar(c)); err != nil {
+			return store.VozChamada{}, err
+		}
+	}
+	return c, tx.Commit(ctx)
+}
+
+func (r *RepositorioPG) GravarMetricas(ctx context.Context, pernaID int64, m Metricas) error {
+	return r.q.GravarMetricasPernaVoz(ctx, store.GravarMetricasPernaVozParams{
+		ID: pernaID, PacotesRecebidos: &m.PacotesRecebidos, PacotesPerdidos: &m.PacotesPerdidos,
+		PerdaPct: m.PerdaPct, JitterMs: m.JitterMs, RttMs: m.RttMs,
+		BytesRecebidos: &m.BytesRecebidos, BytesEnviados: &m.BytesEnviados,
+	})
+}
+
+// registrarAvisos grava os eventos no barramento do gateway (tabela evento;
+// o gatilho faz o NOTIFY no commit).
+func registrarAvisos(ctx context.Context, q *store.Queries, avisos []Aviso) error {
+	for _, a := range avisos {
+		if len(a.Chaves) == 0 {
+			continue
+		}
+		if err := eventos.Registrar(ctx, q, a.Chaves, a.Evento); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (r *RepositorioPG) ContarAbertasParticipante(ctx context.Context, participante string) (int64, error) {
@@ -193,11 +234,18 @@ func (r *RepositorioPG) FecharAbertas(ctx context.Context) (int64, error) {
 	}
 	defer tx.Rollback(ctx)
 	q := r.q.WithTx(tx)
+	abertas, err := q.ListarAbertasParaFecharVoz(ctx)
+	if err != nil {
+		return 0, err
+	}
 	if err := q.FecharPernasAbertasVoz(ctx); err != nil {
 		return 0, err
 	}
 	n, err := q.FecharChamadasAbertasVoz(ctx)
 	if err != nil {
+		return 0, err
+	}
+	if err := registrarAvisos(ctx, q, avisosFechamento(abertas, StatusFalhou, MotivoErro)); err != nil {
 		return 0, err
 	}
 	return n, tx.Commit(ctx)

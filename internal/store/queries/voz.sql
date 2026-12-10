@@ -88,3 +88,59 @@ UPDATE voz_perna p
 UPDATE voz_chamada
    SET status = 'falhou', motivo = 'erro', encerrada_em = LOCALTIMESTAMP, expira_em = NULL
  WHERE status IN ('criada', 'tocando', 'em_andamento');
+
+-- name: ListarAbertasParaFecharVoz :many
+-- Antes de FecharChamadasAbertasVoz: o que vai ser fechado, com o codigo da
+-- aplicacao e os participantes, para avisar quem estava tocando ou falando.
+SELECT c.id, c.referencia, c.sentido, c.destinos_tocar, c.criada_em, c.atendida_em,
+       a.codigo AS aplicacao_codigo,
+       COALESCE((SELECT array_agg(p.participante ORDER BY p.id) FROM voz_perna p WHERE p.chamada_id = c.id),
+                '{}')::text[] AS participantes
+  FROM voz_chamada c
+  JOIN aplicacao a ON a.id = c.aplicacao_id
+ WHERE c.status IN ('criada', 'tocando', 'em_andamento')
+ ORDER BY c.id
+   FOR UPDATE OF c;
+
+-- name: GravarMetricasPernaVoz :exec
+UPDATE voz_perna
+   SET pacotes_recebidos = @pacotes_recebidos,
+       pacotes_perdidos  = @pacotes_perdidos,
+       perda_pct         = sqlc.narg('perda_pct'),
+       jitter_ms         = sqlc.narg('jitter_ms'),
+       rtt_ms            = sqlc.narg('rtt_ms'),
+       bytes_recebidos   = @bytes_recebidos,
+       bytes_enviados    = @bytes_enviados
+ WHERE id = @id;
+
+-- name: ChamadasPorStatusVoz :many
+-- Painel de saude: chamadas criadas na janela, por status.
+SELECT status, count(*)::bigint AS quantidade
+  FROM voz_chamada
+ WHERE criada_em > LOCALTIMESTAMP - make_interval(mins => @minutos::int)
+ GROUP BY status
+ ORDER BY status;
+
+-- name: QualidadePernasVoz :one
+-- Painel de saude: medias das pernas que trocaram audio e sairam na janela.
+SELECT count(*)::bigint                                              AS pernas,
+       COALESCE(avg(perda_pct), 0)::double precision                AS perda_pct_media,
+       COALESCE(max(perda_pct), 0)::double precision                AS perda_pct_maxima,
+       COALESCE(avg(jitter_ms), 0)::double precision                AS jitter_ms_medio,
+       COALESCE(avg(rtt_ms) FILTER (WHERE rtt_ms > 0), 0)::double precision AS rtt_ms_medio,
+       count(*) FILTER (WHERE perda_pct >= 5)::bigint                AS pernas_perda_alta,
+       count(*) FILTER (WHERE candidato LIKE 'tcp%')::bigint         AS pernas_tcp,
+       count(*) FILTER (WHERE candidato LIKE 'udp%')::bigint         AS pernas_udp
+  FROM voz_perna
+ WHERE saiu_em > LOCALTIMESTAMP - make_interval(mins => @minutos::int)
+   AND pacotes_recebidos IS NOT NULL;
+
+-- name: DuracaoMediaChamadasVoz :one
+-- Painel de saude: duracao das conversas encerradas na janela.
+SELECT count(*)::bigint AS atendidas,
+       COALESCE(avg(EXTRACT(EPOCH FROM encerrada_em - atendida_em)), 0)::double precision AS duracao_media_s,
+       COALESCE(avg(EXTRACT(EPOCH FROM atendida_em - tocando_em)), 0)::double precision AS espera_media_s
+  FROM voz_chamada
+ WHERE criada_em > LOCALTIMESTAMP - make_interval(mins => @minutos::int)
+   AND atendida_em IS NOT NULL
+   AND encerrada_em IS NOT NULL;

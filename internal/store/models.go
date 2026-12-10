@@ -335,19 +335,26 @@ type VozGravacao struct {
 }
 
 type VozPerna struct {
-	ID            int64            `json:"id"`
-	ChamadaID     int64            `json:"chamada_id"`
-	Papel         string           `json:"papel"`
-	Participante  string           `json:"participante"`
-	TokenHash     string           `json:"token_hash"`
-	TokenExpiraEm pgtype.Timestamp `json:"token_expira_em"`
-	TokenUsadoEm  pgtype.Timestamp `json:"token_usado_em"`
-	Status        string           `json:"status"`
-	Motivo        *string          `json:"motivo"`
-	Candidato     *string          `json:"candidato"`
-	CriadaEm      pgtype.Timestamp `json:"criada_em"`
-	ConectadaEm   pgtype.Timestamp `json:"conectada_em"`
-	SaiuEm        pgtype.Timestamp `json:"saiu_em"`
+	ID               int64            `json:"id"`
+	ChamadaID        int64            `json:"chamada_id"`
+	Papel            string           `json:"papel"`
+	Participante     string           `json:"participante"`
+	TokenHash        string           `json:"token_hash"`
+	TokenExpiraEm    pgtype.Timestamp `json:"token_expira_em"`
+	TokenUsadoEm     pgtype.Timestamp `json:"token_usado_em"`
+	Status           string           `json:"status"`
+	Motivo           *string          `json:"motivo"`
+	Candidato        *string          `json:"candidato"`
+	CriadaEm         pgtype.Timestamp `json:"criada_em"`
+	ConectadaEm      pgtype.Timestamp `json:"conectada_em"`
+	SaiuEm           pgtype.Timestamp `json:"saiu_em"`
+	PacotesRecebidos *int64           `json:"pacotes_recebidos"`
+	PacotesPerdidos  *int64           `json:"pacotes_perdidos"`
+	PerdaPct         *float64         `json:"perda_pct"`
+	JitterMs         *float64         `json:"jitter_ms"`
+	RttMs            *float64         `json:"rtt_ms"`
+	BytesRecebidos   *int64           `json:"bytes_recebidos"`
+	BytesEnviados    *int64           `json:"bytes_enviados"`
 }
 
 type VozRetencao struct {
