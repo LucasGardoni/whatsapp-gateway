@@ -224,6 +224,21 @@ type MensagemInterna struct {
 	Hash             *string          `json:"hash"`
 }
 
+type MensagemReacao struct {
+	ID                   int64            `json:"id"`
+	MensagemID           int64            `json:"mensagem_id"`
+	Chave                string           `json:"chave"`
+	Emoji                string           `json:"emoji"`
+	Autor                *string          `json:"autor"`
+	ParticipanteTelefone *string          `json:"participante_telefone"`
+	ParticipanteLid      *string          `json:"participante_lid"`
+	ParticipanteNome     *string          `json:"participante_nome"`
+	ProvedorMsgID        *string          `json:"provedor_msg_id"`
+	PayloadBruto         []byte           `json:"payload_bruto"`
+	CriadoEm             pgtype.Timestamp `json:"criado_em"`
+	AtualizadoEm         pgtype.Timestamp `json:"atualizado_em"`
+}
+
 type MidiaBiblioteca struct {
 	ID        int64   `json:"id"`
 	Nome      string  `json:"nome"`

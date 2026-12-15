@@ -54,6 +54,12 @@ type Editor interface {
 	Excluir(ctx context.Context, destinatario, provedorMsgID string) error
 }
 
+// Reator e o provedor que sabe reagir com emoji a uma mensagem (nossa ou do
+// contato). Emoji vazio tira a reacao. Opcional e sincrono, como o Editor.
+type Reator interface {
+	Reagir(ctx context.Context, destinatario, provedorMsgID, emoji string) error
+}
+
 // Edicao troca o texto de uma mensagem de texto ja enviada.
 type Edicao struct {
 	Destinatario  string

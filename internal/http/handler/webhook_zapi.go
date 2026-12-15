@@ -123,6 +123,11 @@ func (h *WebhookZAPI) processarMensagemRecebida(cx caixa.Caixa, payloadBrutoID i
 		return
 	}
 
+	if payload.Reaction != nil {
+		h.reacaoRecebida(cx, payloadBrutoID, corpo, payload)
+		return
+	}
+
 	// o contato apagou ou editou uma mensagem: vira alteracao da original,
 	// nunca mensagem nova. Sem a original no banco, a revogacao so fica no
 	// bruto e a edicao segue como mensagem comum (o conteudo nao se perde).

@@ -259,6 +259,18 @@ func (r *Registro) Editor(c Caixa) (provedor.Editor, bool) {
 	return nil, false
 }
 
+// Reator devolve quem reage com emoji na caixa. false para provedor que nao
+// sabe (canal oficial, caixa de aplicativo).
+func (r *Registro) Reator(c Caixa) (provedor.Reator, bool) {
+	switch c.Provedor {
+	case ProvedorFake:
+		return r.Fake(c), true
+	case ProvedorZAPI:
+		return r.clientesDe(c).zapi, true
+	}
+	return nil, false
+}
+
 // Fake devolve o provedor em memoria da caixa fake.
 func (r *Registro) Fake(c Caixa) *fake.Provedor {
 	r.mu.Lock()

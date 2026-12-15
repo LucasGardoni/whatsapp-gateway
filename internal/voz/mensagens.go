@@ -9,9 +9,11 @@ import (
 	"github.com/pion/rtp"
 )
 
-// Mensagens faladas pelo servidor. Gravadas com a voz pt-BR do Windows
-// (provisórias até a locução definitiva) e convertidas para Ogg/Opus mono
-// 48 kHz, quadros de 20 ms. Trocar o arquivo não exige mudar código.
+// Áudios tocados pelo servidor, em Ogg/Opus mono 48 kHz, quadros de 20 ms.
+// Chamando e despedidas são tons de telefonia no padrão brasileiro (425 Hz:
+// chamada 1 s/4 s, ocupado 250/250 ms), gerados por scripts/gerar-tons-voz.sh.
+// O aviso de gravação segue falado (voz pt-BR do Windows). Trocar o arquivo
+// não exige mudar código.
 const (
 	MsgAvisoGravacao       = "aviso_gravacao"
 	MsgChamandoAtendente   = "chamando_atendente"

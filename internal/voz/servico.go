@@ -508,7 +508,7 @@ func (s *Servico) avaliar(sl *sala) {
 				}
 			})
 		})
-		// quem ligou ouve o aviso de gravação e "aguarde" em laço até atender.
+		// quem ligou ouve o aviso de gravação e o tom de chamada em laço até atender.
 		if s.mensagens != nil {
 			chamando := s.mensagens[MsgChamandoAtendente]
 			if sl.sentido == SentidoSaida {

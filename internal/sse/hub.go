@@ -58,6 +58,9 @@ const (
 	// aba rele a mensagem.
 	EventoMensagemEditada  = "mensagem_editada"
 	EventoMensagemExcluida = "mensagem_excluida"
+	// reacao com emoji posta, trocada ou tirada (migration 00042): a tela
+	// rele a mensagem reagida.
+	EventoMensagemReacao = "mensagem_reacao"
 	// EventoFilaAtualizada avisa que algo mudou numa conversa SEM corretor
 	// atribuido, ou seja, na fila de espera (fase 5). Tipo proprio, e nao
 	// mensagem_nova para todos, porque senao a tela de conversa de cada

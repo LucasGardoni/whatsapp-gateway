@@ -351,6 +351,18 @@ type mensagemConversaResponse struct {
 	// parametros da z-api; nulo em mensagem comum.
 	Notificacao           *string  `json:"notificacao"`
 	NotificacaoParametros []string `json:"notificacao_parametros"`
+	// Reacoes com emoji na mensagem (00042), na ordem em que chegaram.
+	Reacoes []reacaoMensagemResponse `json:"reacoes,omitempty"`
+}
+
+// reacaoMensagemResponse e uma reacao: Chave diz quem ('caixa', 'contato',
+// 'participante:...'); Autor e o usuario da aplicacao quando foi a caixa.
+type reacaoMensagemResponse struct {
+	Chave        string                `json:"chave"`
+	Emoji        string                `json:"emoji"`
+	Autor        *string               `json:"autor,omitempty"`
+	Participante *participanteResponse `json:"participante,omitempty"`
+	Em           string                `json:"em"`
 }
 
 type participanteResponse struct {
@@ -490,6 +502,12 @@ func (h *ConversasV1) Mensagens(w http.ResponseWriter, r *http.Request) {
 		}
 		resp.Mensagens = append(resp.Mensagens, item)
 		resp.UltimoID = l.ID
+	}
+
+	if err := comReacoes(r.Context(), queries, resp.Mensagens); err != nil {
+		slog.Error("conversas v1: listar reacoes", "conversa_id", conversaID, "erro", err)
+		http.Error(w, "erro interno", http.StatusInternalServerError)
+		return
 	}
 
 	responderJSON(w, resp)
@@ -885,4 +903,33 @@ func (h *ConversasV1) Leituras(w http.ResponseWriter, r *http.Request) {
 		resp = append(resp, leituraResponse{Leitor: l.Leitor, UltimaLidaID: l.UltimaLidaID, LidaEm: l.AtualizadoEm.Time.Format(layoutTempoResposta)})
 	}
 	responderJSON(w, map[string]any{"conversa_id": conversaID, "leituras": resp})
+}
+
+// comReacoes preenche as reacoes das mensagens da pagina numa consulta so.
+func comReacoes(ctx context.Context, q *store.Queries, mensagens []mensagemConversaResponse) error {
+	if len(mensagens) == 0 {
+		return nil
+	}
+	ids := make([]int64, len(mensagens))
+	posicao := make(map[int64]int, len(mensagens))
+	for i, m := range mensagens {
+		ids[i] = m.ID
+		posicao[m.ID] = i
+	}
+	linhas, err := q.ListarReacoesDasMensagens(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for _, l := range linhas {
+		i, ok := posicao[l.MensagemID]
+		if !ok {
+			continue
+		}
+		reacao := reacaoMensagemResponse{Chave: l.Chave, Emoji: l.Emoji, Autor: l.Autor, Em: formatarTimestamp(l.AtualizadoEm)}
+		if l.ParticipanteTelefone != nil || l.ParticipanteLid != nil || l.ParticipanteNome != nil {
+			reacao.Participante = &participanteResponse{Telefone: l.ParticipanteTelefone, Lid: l.ParticipanteLid, Nome: l.ParticipanteNome}
+		}
+		mensagens[i].Reacoes = append(mensagens[i].Reacoes, reacao)
+	}
+	return nil
 }

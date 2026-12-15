@@ -393,6 +393,9 @@ SELECT m.id, m.direcao, m.tipo, m.texto, COALESCE(m.midia_caminho, m.midia_recup
  WHERE m.conversa_id = $1
    AND m.id > $2
    AND ($3::bigint IS NULL OR m.id < $3::bigint)
+   -- reacao recebida antes da 00042 ficou como mensagem 'outro': ela aparece
+   -- como reacao na mensagem original (mensagem_reacao), nao como linha.
+   AND (m.tipo <> 'outro' OR m.payload_bruto -> 'reaction' IS NULL)
  ORDER BY m.id
  LIMIT $4
 `

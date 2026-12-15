@@ -189,6 +189,26 @@ func (c *Cliente) Editar(ctx context.Context, msg provedor.Edicao) error {
 	return err
 }
 
+var _ provedor.Reator = (*Cliente)(nil)
+
+// Reagir poe ou troca a reacao do numero da caixa (send-reaction); emoji
+// vazio tira (send-remove-reaction). phone aceita o id do grupo.
+func (c *Cliente) Reagir(ctx context.Context, destinatario, provedorMsgID, emoji string) error {
+	if emoji == "" {
+		_, err := c.enviar(ctx, "send-remove-reaction", map[string]any{
+			"phone":     destinatario,
+			"messageId": provedorMsgID,
+		})
+		return err
+	}
+	_, err := c.enviar(ctx, "send-reaction", map[string]any{
+		"phone":     destinatario,
+		"reaction":  emoji,
+		"messageId": provedorMsgID,
+	})
+	return err
+}
+
 var _ provedor.Encaminhador = (*Cliente)(nil)
 
 // Encaminhar usa o forward-message: a mensagem chega com a marca

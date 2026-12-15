@@ -147,6 +147,9 @@ SELECT m.id, m.direcao, m.tipo, m.texto, COALESCE(m.midia_caminho, m.midia_recup
  WHERE m.conversa_id = sqlc.arg(conversa_id)
    AND m.id > sqlc.arg(desde_id)
    AND (sqlc.narg(ate_id)::bigint IS NULL OR m.id < sqlc.narg(ate_id)::bigint)
+   -- reacao recebida antes da 00042 ficou como mensagem 'outro': ela aparece
+   -- como reacao na mensagem original (mensagem_reacao), nao como linha.
+   AND (m.tipo <> 'outro' OR m.payload_bruto -> 'reaction' IS NULL)
  ORDER BY m.id
  LIMIT sqlc.arg(limite);
 

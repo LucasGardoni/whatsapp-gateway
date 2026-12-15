@@ -265,6 +265,7 @@ func NovoRouter(
 			r.Patch("/v1/conversas/{id}/mensagens/{mensagem_id}", conversas.Editar)
 			r.Delete("/v1/conversas/{id}/mensagens/{mensagem_id}", conversas.Excluir)
 			r.Get("/v1/conversas/{id}/mensagens/{mensagem_id}/versoes", conversas.Versoes)
+			r.Post("/v1/conversas/{id}/mensagens/{mensagem_id}/reacao", conversas.Reagir)
 			// G6: leitura por aplicacao, alimenta nao_lidas de GET /v1/conversas.
 			r.Post("/v1/conversas/{id}/lida", conversas.MarcarLida)
 			r.Get("/v1/conversas/{id}/leituras", conversas.Leituras)

@@ -55,6 +55,11 @@ func (h *WebhookZAPI) processarGrupo(cx caixa.Caixa, payloadBrutoID int64, corpo
 		return
 	}
 
+	if !evento && payload.Reaction != nil {
+		h.reacaoRecebida(cx, payloadBrutoID, corpo, payload)
+		return
+	}
+
 	if !evento {
 		if payload.Notification == zapi.NotificacaoRevogacao {
 			h.alteracaoDoCliente(cx, payloadBrutoID, corpo, payload, acaoExclusao)

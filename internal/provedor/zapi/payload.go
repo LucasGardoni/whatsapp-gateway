@@ -33,6 +33,7 @@ type PayloadRecebido struct {
 	Sticker  *ConteudoFigurinha   `json:"sticker,omitempty"`
 	Contact  *ConteudoContato     `json:"contact,omitempty"`
 	Location *ConteudoLocalizacao `json:"location,omitempty"`
+	Reaction *ConteudoReacao      `json:"reaction,omitempty"`
 
 	// ExternalAdReply so vem preenchido quando a conversa nasce de um
 	// anuncio click-to-whatsapp (secao 4.5) -- atribuicao de campanha de
@@ -57,6 +58,15 @@ type MensagemReferida struct {
 
 // NotificacaoRevogacao e a mensagem apagada para todos pelo contato.
 const NotificacaoRevogacao = "REVOKE"
+
+// ConteudoReacao e a reacao com emoji a uma mensagem. Value vazio = a
+// pessoa tirou a reacao.
+type ConteudoReacao struct {
+	Value             string            `json:"value"`
+	Time              int64             `json:"time"`
+	ReactionBy        string            `json:"reactionBy"`
+	ReferencedMessage *MensagemReferida `json:"referencedMessage,omitempty"`
+}
 
 type ExternalAdReply struct {
 	SourceID string `json:"sourceId"`

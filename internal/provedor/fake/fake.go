@@ -28,6 +28,7 @@ type Provedor struct {
 	Editadas     []provedor.Edicao
 	Excluidas    []string
 	Encaminhadas []provedor.Encaminhamento
+	Reacoes      []Reacao
 
 	// ProximoErro, se definido, e devolvido pela proxima chamada a Enviar
 	// ou EnviarMidia e depois limpo -- simula uma falha pontual (ex.: shadowban).
@@ -98,6 +99,28 @@ func (p *Provedor) Status(ctx context.Context) (*provedor.StatusInstancia, error
 
 	status := p.StatusAtual
 	return &status, nil
+}
+
+var _ provedor.Reator = (*Provedor)(nil)
+
+// Reacao e o que Reagir recebeu (Emoji vazio = tirou).
+type Reacao struct {
+	Destinatario  string
+	ProvedorMsgID string
+	Emoji         string
+}
+
+func (p *Provedor) Reagir(ctx context.Context, destinatario, provedorMsgID, emoji string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	if p.ProximoErro != nil {
+		erro := p.ProximoErro
+		p.ProximoErro = nil
+		return erro
+	}
+	p.Reacoes = append(p.Reacoes, Reacao{Destinatario: destinatario, ProvedorMsgID: provedorMsgID, Emoji: emoji})
+	return nil
 }
 
 var _ provedor.Editor = (*Provedor)(nil)
