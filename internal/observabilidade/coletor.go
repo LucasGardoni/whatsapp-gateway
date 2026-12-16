@@ -306,6 +306,18 @@ func (c *Coletor) SaudeCaixa(caixa string, conectado bool, latencia time.Duratio
 	}
 }
 
+// Conexao devolve a ultima verificacao do monitor para a caixa: conectada,
+// desde quando esta nesse estado e se ja houve verificacao (ok).
+func (c *Coletor) Conexao(caixa string) (conectado bool, desde time.Time, ok bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s, ok := c.saude[caixa]
+	if !ok {
+		return false, time.Time{}, false
+	}
+	return s.conectado, s.mudouEm, true
+}
+
 // EsperarBatimento declara o intervalo de uma rotina de fundo. Sem ele o
 // diagnostico nao sabe quando "nao rodou" vira "parou".
 func (c *Coletor) EsperarBatimento(nome string, intervalo time.Duration) {

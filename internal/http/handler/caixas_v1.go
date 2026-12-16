@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/LucasGardoni/whatsapp-gateway/internal/caixa"
 )
@@ -12,6 +13,19 @@ import (
 // ligar o cadastro dela a caixa do gateway. Nenhuma credencial sai daqui.
 type CaixasV1 struct {
 	caixas listaCaixas
+	saude  conexaoCaixas
+}
+
+// conexaoCaixas e a ultima verificacao do monitor de saude (em memoria, no
+// coletor de observabilidade): a aplicacao esconde a fila da caixa caida.
+type conexaoCaixas interface {
+	Conexao(caixa string) (conectado bool, desde time.Time, ok bool)
+}
+
+// ComSaude liga o estado de conexao na resposta. Sem ele os campos saem vazios.
+func (h *CaixasV1) ComSaude(s conexaoCaixas) *CaixasV1 {
+	h.saude = s
+	return h
 }
 
 type listaCaixas interface {
@@ -27,6 +41,9 @@ type caixaResponse struct {
 	Codigo   string `json:"codigo"`
 	Nome     string `json:"nome"`
 	Provedor string `json:"provedor"`
+	// Conectado vem nulo antes da primeira verificacao do monitor.
+	Conectado *bool  `json:"conectado"`
+	Desde     string `json:"conexao_desde,omitempty"`
 }
 
 type listarCaixasResponse struct {
@@ -50,7 +67,14 @@ func (h *CaixasV1) Listar(w http.ResponseWriter, r *http.Request) {
 		resp.Padrao = p.Padrao()
 	}
 	for _, c := range ativas {
-		resp.Caixas = append(resp.Caixas, caixaResponse{ID: c.ID, Codigo: c.Codigo, Nome: c.Nome, Provedor: c.Provedor})
+		item := caixaResponse{ID: c.ID, Codigo: c.Codigo, Nome: c.Nome, Provedor: c.Provedor}
+		if h.saude != nil {
+			if conectado, desde, ok := h.saude.Conexao(c.Codigo); ok {
+				item.Conectado = &conectado
+				item.Desde = desde.UTC().Format(time.RFC3339)
+			}
+		}
+		resp.Caixas = append(resp.Caixas, item)
 	}
 	responderJSON(w, resp)
 }

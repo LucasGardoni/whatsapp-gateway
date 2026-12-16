@@ -146,7 +146,7 @@ func run() error {
 	canais := handler.NovoCanais(pool)
 	conversas := handler.NovoConversasV1(pool, caixas).ComMidiaDir(cfg.MidiaDir).ComAlteracao(caixas, motorDLP, eventosWhatsApp).ComFotos(caixas)
 	contatos := handler.NovoContatosV1(caixas).ComPerfis(caixas)
-	caixasV1 := handler.NovoCaixasV1(caixas)
+	caixasV1 := handler.NovoCaixasV1(caixas).ComSaude(coletor)
 	midias := handler.NovoMidiasV1(cfg.MidiaDir, int64(cfg.MidiaUploadMaxBytes))
 	grupos := handler.NovoGruposV1(pool, caixas)
 	entradas := handler.NovoEntradasV1(pool, caixas, cfg.MidiaDir, eventosWhatsApp)
