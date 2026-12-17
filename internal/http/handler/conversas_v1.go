@@ -667,7 +667,11 @@ func (h *ConversasV1) MarcarLida(w http.ResponseWriter, r *http.Request) {
 type abrirConversaRequest struct {
 	Caixa        string `json:"caixa"`
 	TelefoneE164 string `json:"telefone_e164"`
-	Nome         string `json:"nome"`
+	// IDExterno abre a conversa numa caixa de aplicativo, onde o contato nao
+	// tem telefone: e o mesmo id do POST /v1/entradas, sem o prefixo da
+	// aplicacao (o gateway poe o do token).
+	IDExterno string `json:"id_externo"`
+	Nome      string `json:"nome"`
 }
 
 type abrirConversaResponse struct {
@@ -693,6 +697,10 @@ func (h *ConversasV1) Abrir(w http.ResponseWriter, r *http.Request) {
 	}
 	cx, ok := caixaDaRequisicao(w, r, h.caixas, req.Caixa)
 	if !ok {
+		return
+	}
+	if cx.Provedor == caixa.ProvedorApp {
+		h.abrirNoApp(w, r, cx, req)
 		return
 	}
 	telefone, err := identidade.NormalizarE164(req.TelefoneE164)
@@ -788,6 +796,92 @@ func (h *ConversasV1) Abrir(w http.ResponseWriter, r *http.Request) {
 			ChatLid:      contato.ContatoChatLid,
 			GrupoID:      contato.ContatoGrupoID,
 			IDExterno:    contato.ContatoIDExterno,
+		},
+	})
+}
+
+// abrirNoApp e o G4 da caixa de aplicativo: a central chama o usuario do app
+// antes de ele escrever. O contato e o mesmo do POST /v1/entradas (lead por
+// id_externo, prefixado pela aplicacao do token, sob o mesmo lock), entao a
+// primeira mensagem dele depois cai nesta conversa. Nao avanca o estado do
+// lead: quem engaja e o contato.
+func (h *ConversasV1) abrirNoApp(w http.ResponseWriter, r *http.Request, cx caixa.Caixa, req abrirConversaRequest) {
+	app, ok := middleware.AplicacaoDoContexto(r.Context())
+	if !ok {
+		http.Error(w, "aplicacao nao identificada", http.StatusUnauthorized)
+		return
+	}
+	id := strings.TrimSpace(req.IDExterno)
+	if id == "" || len(id) > tamanhoMaximoIDExterno || !identificadorLimpo(id) {
+		http.Error(w, "id_externo obrigatorio na caixa de aplicativo, ate 100 caracteres, sem espaco", http.StatusBadRequest)
+		return
+	}
+	nome := strings.TrimSpace(req.Nome)
+	if len(nome) > tamanhoMaximoNome {
+		http.Error(w, "nome longo demais", http.StatusBadRequest)
+		return
+	}
+	idExterno := app.Codigo + ":" + id
+
+	ctx := r.Context()
+	tx, err := h.pool.Begin(ctx)
+	if err != nil {
+		slog.Error("conversas v1: abrir no app: iniciar transacao", "erro", err)
+		http.Error(w, "erro interno", http.StatusInternalServerError)
+		return
+	}
+	defer tx.Rollback(ctx)
+	queries := store.New(tx)
+
+	if err := queries.TravarIdentidadeDoContato(ctx, "externo:"+idExterno); err != nil {
+		slog.Error("conversas v1: abrir no app: travar identidade", "erro", err)
+		http.Error(w, "erro interno", http.StatusInternalServerError)
+		return
+	}
+
+	lead, err := leadExterno(ctx, queries, idExterno, nome)
+	if err != nil {
+		slog.Error("conversas v1: abrir no app: resolver lead", "erro", err)
+		http.Error(w, "erro interno", http.StatusInternalServerError)
+		return
+	}
+
+	criada := false
+	conversa, err := queries.BuscarConversaAbertaPorLead(ctx, store.BuscarConversaAbertaPorLeadParams{LeadID: lead.ID, CaixaID: cx.ID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		conversa, err = queries.CriarConversa(ctx, store.CriarConversaParams{LeadID: lead.ID, CaixaID: cx.ID})
+		criada = true
+	}
+	if err != nil {
+		slog.Error("conversas v1: abrir no app: obter conversa", "lead_id", lead.ID, "erro", err)
+		http.Error(w, "erro interno", http.StatusInternalServerError)
+		return
+	}
+
+	contato, err := queries.BuscarConversaComContatoPorID(ctx, conversa.ID)
+	if err != nil {
+		slog.Error("conversas v1: abrir no app: ler contato", "conversa_id", conversa.ID, "erro", err)
+		http.Error(w, "erro interno", http.StatusInternalServerError)
+		return
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		slog.Error("conversas v1: abrir no app: commit", "erro", err)
+		http.Error(w, "erro interno", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	if criada {
+		w.WriteHeader(http.StatusCreated)
+	}
+	_ = json.NewEncoder(w).Encode(abrirConversaResponse{
+		ID:     conversa.ID,
+		Caixa:  cx.Codigo,
+		Criada: criada,
+		Contato: contatoResponse{
+			Nome:      contato.ContatoNome,
+			IDExterno: contato.ContatoIDExterno,
 		},
 	})
 }
