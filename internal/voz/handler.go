@@ -26,11 +26,11 @@ const limiteCorpo = 64 << 10
 // Rotas monta o HTTP do servidor de voz.
 //
 //	/v1/chamadas...        aplicação (Bearer da tabela aplicacao + pode_usar_voz)
-//	/v1/voz/entrar|sair    cliente (token da perna), com limite por IP no entrar
+//	/v1/voz/entrar|sair    cliente (token da perna), com limites por IP no entrar
 //	/health, /health/ready monitoramento
 //	/api/observabilidade   painel de saúde (aplicação com pode_ler_metricas)
 //	/                      página de teste (só funciona com um token válido)
-func Rotas(s *Servico, auth *middleware.AutenticadorAplicacao, entrarPorMinuto int, corsOrigens []string, pronto func(context.Context) error) http.Handler {
+func Rotas(s *Servico, auth *middleware.AutenticadorAplicacao, limites LimitesEntrar, corsOrigens []string, pronto func(context.Context) error) http.Handler {
 	r := chi.NewRouter()
 
 	r.Get("/", func(w http.ResponseWriter, _ *http.Request) {
@@ -68,14 +68,25 @@ func Rotas(s *Servico, auth *middleware.AutenticadorAplicacao, entrarPorMinuto i
 		r.Post("/{id}/excluir", s.httpExcluirGravacao)
 	})
 
-	limite := middleware.NovoLimiteRequisicoes(entrarPorMinuto, time.Minute)
+	limite := middleware.NovoLimiteRequisicoes(limites.PorMinuto, time.Minute)
+	falhas := novoLimiteFalhas(limites.FalhasPorMinuto, time.Minute, nil)
 	r.Route("/v1/voz", func(r chi.Router) {
 		r.Use(cors(corsOrigens))
 		r.Options("/*", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
-		r.With(limite.MiddlewarePor(ipCliente)).Post("/entrar", s.httpEntrar)
+		r.With(limite.MiddlewarePor(ipCliente)).Post("/entrar", s.httpEntrar(falhas))
 		r.Post("/sair", s.httpSair)
 	})
 	return r
+}
+
+// LimitesEntrar são os limites por IP do POST /v1/voz/entrar. A autorização
+// é o token da perna; os limites só contêm abuso.
+type LimitesEntrar struct {
+	// PorMinuto é o teto de pedidos por IP, válidos ou não (inundação).
+	PorMinuto int
+	// FalhasPorMinuto é o teto de tokens recusados por IP; acima dele a
+	// resposta da falha vira 429. Token válido não conta.
+	FalhasPorMinuto int
 }
 
 func exigirVoz(next http.Handler) http.Handler {
@@ -272,17 +283,24 @@ type pedidoEntrar struct {
 	Rede  string `json:"rede"`
 }
 
-func (s *Servico) httpEntrar(w http.ResponseWriter, r *http.Request) {
-	var p pedidoEntrar
-	if !lerJSON(w, r, &p) {
-		return
+func (s *Servico) httpEntrar(falhas *limiteFalhas) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var p pedidoEntrar
+		if !lerJSON(w, r, &p) {
+			return
+		}
+		resposta, err := s.Entrar(r.Context(), p.Token, p.SDP, p.Rede == "tcp")
+		if err != nil {
+			if errors.Is(err, ErroTokenInvalido) && falhas.registrar(ipCliente(r)) {
+				w.Header().Set("Retry-After", "60")
+				http.Error(w, "muitas tentativas", http.StatusTooManyRequests)
+				return
+			}
+			responderErro(w, err)
+			return
+		}
+		responderJSON(w, http.StatusOK, map[string]string{"type": "answer", "sdp": resposta})
 	}
-	resposta, err := s.Entrar(r.Context(), p.Token, p.SDP, p.Rede == "tcp")
-	if err != nil {
-		responderErro(w, err)
-		return
-	}
-	responderJSON(w, http.StatusOK, map[string]string{"type": "answer", "sdp": resposta})
 }
 
 func (s *Servico) httpSair(w http.ResponseWriter, r *http.Request) {

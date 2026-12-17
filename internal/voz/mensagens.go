@@ -21,6 +21,8 @@ const (
 	MsgSemAtendentes       = "sem_atendentes"
 	MsgMotoristaNaoAtendeu = "motorista_nao_atendeu"
 	MsgMotoristaRecusou    = "motorista_recusou"
+	// MsgOcupado é a despedida da ligação interna (recusada, não atendida).
+	MsgOcupado = "ocupado"
 )
 
 //go:embed mensagens/*.ogg
@@ -41,7 +43,7 @@ type Mensagens map[string]*mensagem
 func CarregarMensagens() (Mensagens, error) {
 	ms := Mensagens{}
 	for _, nome := range []string{MsgAvisoGravacao, MsgChamandoAtendente, MsgChamandoMotorista,
-		MsgSemAtendentes, MsgMotoristaNaoAtendeu, MsgMotoristaRecusou} {
+		MsgSemAtendentes, MsgMotoristaNaoAtendeu, MsgMotoristaRecusou, MsgOcupado} {
 		b, err := arquivosMensagens.ReadFile("mensagens/" + nome + ".ogg")
 		if err != nil {
 			return nil, err

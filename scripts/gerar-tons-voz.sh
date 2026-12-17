@@ -21,4 +21,5 @@ tom 5 1 5 chamando_motorista
 tom 0.5 0.25 3 sem_atendentes
 tom 0.5 0.25 3 motorista_nao_atendeu
 tom 0.5 0.25 3 motorista_recusou
+tom 0.5 0.25 3 ocupado
 ls -l "$dir"

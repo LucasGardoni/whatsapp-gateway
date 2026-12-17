@@ -27,11 +27,24 @@ const (
 	PapelAtendente = "atendente"
 )
 
-// Sentidos da chamada.
+// Sentidos da chamada. Interna é a ligação entre dois usuários do Nexo
+// (app de desktop): sem gravação e sem mensagem falada, só os tons.
 const (
 	SentidoEntrada = "entrada"
 	SentidoSaida   = "saida"
+	SentidoInterna = "interna"
 )
+
+// SentidoValido diz se o sentido é um dos aceitos.
+func SentidoValido(s string) bool {
+	return s == SentidoEntrada || s == SentidoSaida || s == SentidoInterna
+}
+
+// GravaSentido diz se as chamadas do sentido são gravadas (e se quem
+// participa ouve o aviso de gravação). As internas não são.
+func GravaSentido(s string) bool {
+	return s != SentidoInterna
+}
 
 // Motivos gravados pelo servidor (a aplicação pode mandar outros ao encerrar).
 const (

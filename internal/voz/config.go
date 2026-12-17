@@ -41,8 +41,10 @@ type Config struct {
 	Mensagens   bool
 	CORSOrigens []string
 	DatabaseURL string
-	// EntrarPorMinuto limita POST /v1/voz/entrar por IP.
+	// EntrarPorMinuto é o teto de POST /v1/voz/entrar por IP (inundação).
 	EntrarPorMinuto int
+	// EntrarFalhasPorMinuto é o teto de tokens recusados no entrar por IP.
+	EntrarFalhasPorMinuto int
 	// MaxAbertasPorParticipante limita chamadas abertas de um mesmo participante.
 	MaxAbertasPorParticipante int
 }
@@ -93,7 +95,13 @@ func LerConfig(env func(string) string) (Config, error) {
 		return c, err
 	}
 	c.Toque = time.Duration(toque) * time.Second
-	if c.EntrarPorMinuto, err = inteiroEnv(env, "VOZ_ENTRAR_POR_MINUTO", 5, 1, 1000); err != nil {
+	// O teto geral é alto: o escritório inteiro pode sair por um IP só, e
+	// cada ligação gasta um entrar por perna. Quem barra abuso de token é o
+	// limite de falhas (só token recusado conta).
+	if c.EntrarPorMinuto, err = inteiroEnv(env, "VOZ_ENTRAR_POR_MINUTO", 300, 1, 100000); err != nil {
+		return c, err
+	}
+	if c.EntrarFalhasPorMinuto, err = inteiroEnv(env, "VOZ_ENTRAR_FALHAS_POR_MINUTO", 5, 1, 1000); err != nil {
 		return c, err
 	}
 	if c.MaxAbertasPorParticipante, err = inteiroEnv(env, "VOZ_MAX_ABERTAS_PARTICIPANTE", 2, 1, 100); err != nil {

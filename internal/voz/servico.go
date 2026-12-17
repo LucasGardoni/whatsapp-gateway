@@ -124,7 +124,7 @@ func textoValido(s string, obrigatorio bool) bool {
 
 // CriarChamada cria a chamada e a perna de origem.
 func (s *Servico) CriarChamada(ctx context.Context, aplicacaoID int64, p PedidoChamada) (PernaEmitida, error) {
-	if (p.Sentido != SentidoEntrada && p.Sentido != SentidoSaida) ||
+	if !SentidoValido(p.Sentido) ||
 		!textoValido(p.Participante, true) || !textoValido(p.Referencia, false) || len(p.DestinosTocar) > 200 {
 		return PernaEmitida{}, ErroPedidoInvalido
 	}
@@ -132,6 +132,14 @@ func (s *Servico) CriarChamada(ctx context.Context, aplicacaoID int64, p PedidoC
 		if !textoValido(d, true) {
 			return PernaEmitida{}, ErroPedidoInvalido
 		}
+		// na interna quem liga não pode estar entre os chamados.
+		if p.Sentido == SentidoInterna && d == p.Participante {
+			return PernaEmitida{}, ErroPedidoInvalido
+		}
+	}
+	// a interna sempre liga para alguém: sem destino não há quem tocar.
+	if p.Sentido == SentidoInterna && len(p.DestinosTocar) == 0 {
+		return PernaEmitida{}, ErroPedidoInvalido
 	}
 	if err := s.conferirLimite(ctx, p.Participante); err != nil {
 		return PernaEmitida{}, err
@@ -508,13 +516,18 @@ func (s *Servico) avaliar(sl *sala) {
 				}
 			})
 		})
-		// quem ligou ouve o aviso de gravação e o tom de chamada em laço até atender.
+		// quem ligou ouve o aviso de gravação (se a chamada grava) e o tom de
+		// chamada em laço até atender.
 		if s.mensagens != nil {
 			chamando := s.mensagens[MsgChamandoAtendente]
 			if sl.sentido == SentidoSaida {
 				chamando = s.mensagens[MsgChamandoMotorista]
 			}
-			origem.tocador = tocar(origem.saida, []*mensagem{s.mensagens[MsgAvisoGravacao]}, chamando, nil)
+			var aviso []*mensagem
+			if GravaSentido(sl.sentido) {
+				aviso = []*mensagem{s.mensagens[MsgAvisoGravacao]}
+			}
+			origem.tocador = tocar(origem.saida, aviso, chamando, nil)
 		}
 	}
 	atendente := sl.pernaConectada(PapelAtendente)
@@ -550,7 +563,7 @@ func (s *Servico) avaliar(sl *sala) {
 // iniciarGravacao abre uma faixa por perna. Falha não derruba a chamada:
 // fica no log (e a linha, se criada, vira pendente sem áudio).
 func (s *Servico) iniciarGravacao(sl *sala, origem, atendente *perna) {
-	if s.gravacoes == nil {
+	if s.gravacoes == nil || !GravaSentido(sl.sentido) {
 		return
 	}
 	c, cancelar := ctxBanco()
@@ -590,6 +603,8 @@ func (s *Servico) despedida(sl *sala, para, motivo string) *mensagem {
 	}
 	saida := sl.sentido == SentidoSaida
 	switch {
+	case sl.sentido == SentidoInterna && (para == StatusNaoAtendida || para == StatusRecusada):
+		return s.mensagens[MsgOcupado]
 	case para == StatusNaoAtendida && saida:
 		return s.mensagens[MsgMotoristaNaoAtendeu]
 	case para == StatusNaoAtendida:

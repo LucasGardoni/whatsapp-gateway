@@ -96,7 +96,7 @@ func rodar() error {
 	auth := middleware.NovoAutenticadorAplicacao(store.New(pool))
 	srv := &http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.PortaHTTP),
-		Handler:           voz.Rotas(servico, auth, cfg.EntrarPorMinuto, cfg.CORSOrigens, pool.Ping),
+		Handler:           voz.Rotas(servico, auth, voz.LimitesEntrar{PorMinuto: cfg.EntrarPorMinuto, FalhasPorMinuto: cfg.EntrarFalhasPorMinuto}, cfg.CORSOrigens, pool.Ping),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	erroHTTP := make(chan error, 1)
