@@ -41,6 +41,7 @@ var mimePorExtensao = map[string]string{
 	".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 	".xls":  "application/vnd.ms-excel",
 	".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+	".apk":  "application/vnd.android.package-archive",
 }
 
 // ExtensaoAceita diz se o arquivo tem uma extensao que o envio sabe
