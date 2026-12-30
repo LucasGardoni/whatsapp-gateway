@@ -3,6 +3,7 @@ package config
 
 import (
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"strconv"
@@ -19,6 +20,11 @@ type Config struct {
 	ZAPIInstanceID    string
 	ZAPIInstanceToken string
 	ZAPIClientToken   string
+
+	// ZAPIBaseURL troca o endereco da z-api pelo do simulador (cmd/zapisim) e
+	// so existe para desenvolvimento: Load recusa qualquer host que nao seja
+	// a propria maquina. Vazio = z-api de verdade.
+	ZAPIBaseURL string
 
 	MetaPhoneNumberID string
 	MetaAccessToken   string
@@ -127,6 +133,9 @@ type Config struct {
 // bits que o HMAC-SHA256 usa como chave.
 const tamanhoMinimoChaveSSE = 32
 
+// hostBancoProducao nunca pode ser usado junto com o simulador da z-api.
+const hostBancoProducao = "10.4.4.30"
+
 func Load() (*Config, error) {
 	cfg := &Config{
 		Port:              getEnv("PORT", "8080"),
@@ -134,6 +143,7 @@ func Load() (*Config, error) {
 		ZAPIInstanceID:    os.Getenv("ZAPI_INSTANCE_ID"),
 		ZAPIInstanceToken: os.Getenv("ZAPI_INSTANCE_TOKEN"),
 		ZAPIClientToken:   os.Getenv("ZAPI_CLIENT_TOKEN"),
+		ZAPIBaseURL:       strings.TrimRight(os.Getenv("ZAPI_BASE_URL"), "/"),
 
 		MetaPhoneNumberID: os.Getenv("META_PHONE_NUMBER_ID"),
 		MetaAccessToken:   os.Getenv("META_ACCESS_TOKEN"),
@@ -200,7 +210,31 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("carregar config: SSE_SIGNING_KEY tem %d caracteres; use pelo menos %d (ex.: openssl rand -base64 32)", len(s), tamanhoMinimoChaveSSE)
 	}
 
+	// apontar para outro host mandaria mensagem e telefone de contato para
+	// quem estivesse la; o simulador roda sempre na maquina do dev.
+	if cfg.ZAPIBaseURL != "" && !ehLocal(cfg.ZAPIBaseURL) {
+		return nil, fmt.Errorf("carregar config: ZAPI_BASE_URL só aceita a própria máquina (ex.: http://localhost:8092); em produção deixe vazia")
+	}
+	// com o banco de producao, o outbox daqui pegaria a fila real e o
+	// simulador engoliria mensagem de cliente marcando como enviada.
+	if cfg.ZAPIBaseURL != "" && strings.Contains(cfg.DatabaseURL, hostBancoProducao) {
+		return nil, fmt.Errorf("carregar config: ZAPI_BASE_URL (simulador) não pode ser usada com o banco de produção (%s)", hostBancoProducao)
+	}
+
 	return cfg, nil
+}
+
+// ehLocal diz se a URL aponta para a propria maquina.
+func ehLocal(baseURL string) bool {
+	u, err := url.Parse(baseURL)
+	if err != nil || u.Scheme != "http" {
+		return false
+	}
+	if u.Hostname() == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(u.Hostname())
+	return ip != nil && ip.IsLoopback()
 }
 
 func getEnv(chave, padrao string) string {

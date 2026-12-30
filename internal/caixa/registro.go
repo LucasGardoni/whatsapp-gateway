@@ -94,6 +94,7 @@ type Registro struct {
 	// inventado forcaria uma leitura do banco.
 	recargaMinima time.Duration
 	baseURLZAPI   string
+	simulador     bool
 	observador    ObservadorProvedor
 
 	mu          sync.Mutex
@@ -127,6 +128,18 @@ func NovoRegistro(consultas Consultas, padrao string) *Registro {
 func (r *Registro) ComBaseZAPI(baseURL string) *Registro {
 	r.baseURLZAPI = baseURL
 	return r
+}
+
+// PrefixoInstanciaSimulada marca a instancia de uma caixa fake atendida pelo
+// simulador: "SIM-<codigo da caixa>".
+const PrefixoInstanciaSimulada = "SIM-"
+
+// ComSimuladorZAPI manda as caixas z-api E as caixas fake para o simulador
+// local (cmd/zapisim). A caixa continua fake no banco: sem a variavel
+// ZAPI_BASE_URL ela volta a so fingir o envio, e nunca chega na z-api real.
+func (r *Registro) ComSimuladorZAPI(baseURL string) *Registro {
+	r.simulador = baseURL != ""
+	return r.ComBaseZAPI(baseURL)
 }
 
 // Padrao e o codigo da caixa usada quando o chamador nao informa uma.
@@ -217,7 +230,13 @@ func (r *Registro) carregar(ctx context.Context, forcar bool) error {
 	}
 	caixas := make([]Caixa, 0, len(linhas))
 	for _, l := range linhas {
-		caixas = append(caixas, deStore(l))
+		c := deStore(l)
+		if r.simulador && c.Provedor == ProvedorFake {
+			c.Provedor = ProvedorZAPI
+			c.instanciaID = PrefixoInstanciaSimulada + c.Codigo
+			c.instanciaToken = "simulador"
+		}
+		caixas = append(caixas, c)
 	}
 	r.caixas = caixas
 	r.carregadoEm = time.Now()

@@ -1,0 +1,29 @@
+{
+    // F5 do portal (extensão xdebug.php-debug). Sobe o mesmo servidor do "php spark serve", com o Xdebug ligado.
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Portal",
+            "type": "php",
+            "request": "launch",
+            "cwd": "${workspaceFolder}/public",
+            "port": 9003,
+            "runtimeArgs": [
+                "-dxdebug.mode=debug",
+                "-dxdebug.start_with_request=yes",
+                "-dxdebug.client_port=9003",
+                "-S",
+                "localhost:8080",
+                "-t",
+                "${workspaceFolder}/public",
+                "${workspaceFolder}/vendor/codeigniter4/framework/system/Commands/Server/rewrite.php"
+            ],
+            "ignore": ["**/vendor/**/*.php"],
+            "serverReadyAction": {
+                "pattern": "Development Server \\(http://localhost:([0-9]+)\\) started",
+                "uriFormat": "http://localhost:%s/crm/chat",
+                "action": "openExternally"
+            }
+        }
+    ]
+}

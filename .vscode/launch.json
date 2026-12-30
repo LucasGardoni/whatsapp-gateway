@@ -1,0 +1,57 @@
+{
+    // F5 sobe em modo de depuração. Todos leem o .env da raiz.
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Gateway",
+            "type": "go",
+            "request": "launch",
+            "mode": "debug",
+            "program": "${workspaceFolder}/cmd/gateway",
+            "cwd": "${workspaceFolder}",
+            "envFile": "${workspaceFolder}/.env"
+        },
+        {
+            "name": "Simulador da Z-API",
+            "type": "go",
+            "request": "launch",
+            "mode": "debug",
+            "program": "${workspaceFolder}/cmd/zapisim",
+            "cwd": "${workspaceFolder}",
+            "envFile": "${workspaceFolder}/.env",
+            "serverReadyAction": {
+                "pattern": "pagina=(http://localhost:\\d+)",
+                "uriFormat": "%s",
+                "action": "openExternally"
+            }
+        },
+        {
+            "name": "Voz",
+            "type": "go",
+            "request": "launch",
+            "mode": "debug",
+            "program": "${workspaceFolder}/cmd/voz",
+            "cwd": "${workspaceFolder}",
+            "envFile": "${workspaceFolder}/.env"
+        },
+        {
+            "name": "Testar o arquivo aberto",
+            "type": "go",
+            "request": "launch",
+            "mode": "test",
+            "program": "${fileDirname}"
+        }
+    ],
+    "compounds": [
+        {
+            "name": "1. Gateway + simulador (WhatsApp, chat interno, arquivos)",
+            "configurations": ["Gateway", "Simulador da Z-API"],
+            "stopAll": true
+        },
+        {
+            "name": "2. Gateway + voz (ligação entre colegas)",
+            "configurations": ["Gateway", "Voz"],
+            "stopAll": true
+        }
+    ]
+}

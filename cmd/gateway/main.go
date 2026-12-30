@@ -83,6 +83,10 @@ func run() error {
 	coletor.EsperarBatimento("saude", 30*time.Second)
 
 	caixas := caixa.NovoRegistro(queries, cfg.CaixaCodigo).ComObservador(coletor)
+	if cfg.ZAPIBaseURL != "" {
+		slog.Warn("ZAPI_BASE_URL preenchida: nada sai para o WhatsApp de verdade, tudo vai para o simulador", "endereco", cfg.ZAPIBaseURL)
+		caixas = caixas.ComSimuladorZAPI(cfg.ZAPIBaseURL)
+	}
 	if _, err := caixas.Ativas(ctx); err != nil {
 		return fmt.Errorf("carregar caixas: %w", err)
 	}
@@ -137,6 +141,9 @@ func run() error {
 
 	// o disparo e do CRM de corretores, que so conhece a caixa semente.
 	identidadeCliente := identidade.NovoCliente(cfg.ZAPIInstanceID, cfg.ZAPIInstanceToken, cfg.ZAPIClientToken)
+	if cfg.ZAPIBaseURL != "" {
+		identidadeCliente = identidade.NovoClienteComBase(cfg.ZAPIBaseURL, cfg.ZAPIInstanceID, cfg.ZAPIInstanceToken, cfg.ZAPIClientToken)
+	}
 	disparo := handler.NovoDisparo(pool, identidadeCliente, cfg.PublicBaseURL)
 	transbordo := handler.NovoTransbordo(pool)
 	mensagensV1 := handler.NovoMensagensV1(pool, cfg.MidiaDir, cfg.LimiteConteudoCifradoBytes, registroMetricas).ComEventosWhatsApp(eventosWhatsApp).ComOutbox(worker)
